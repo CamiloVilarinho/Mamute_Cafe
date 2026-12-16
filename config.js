@@ -13,6 +13,6 @@
 // os dados ficam só no navegador deste aparelho (bom para testar).
 // =====================================================================
 window.MAMUTE_CONFIG = {
-  SUPABASE_URL: "",
-  SUPABASE_KEY: "",
+  SUPABASE_URL: "https://lcuxafazcqmyylqhxqpm.supabase.co",
+  SUPABASE_KEY: "sb_publishable_aajKV66i7y12CZiaJLYX1w_z4_9h7Sd",
 };
