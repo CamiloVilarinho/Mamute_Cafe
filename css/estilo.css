@@ -1,0 +1,93 @@
+/* Mamute Café - estilos compartilhados */
+:root {
+  --verde: #2c5034;
+  --verde-escuro: #1f3a26;
+  --verde-claro: #e3ece4;
+  --marrom: #be7542;
+  --marrom-escuro: #8f5329;
+  --creme: #f7f0e3;
+  --creme-2: #efe4cf;
+  --texto: #2e2620;
+  --texto-suave: #6b5d52;
+  --branco: #fffdf9;
+  --vermelho: #b3372b;
+  --amarelo: #e0a526;
+  --borda: #e2d6c1;
+  --sombra: 0 2px 10px rgba(46, 38, 32, 0.10);
+  --raio: 14px;
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  background: var(--creme);
+  color: var(--texto);
+  font-size: 16px;
+  line-height: 1.4;
+}
+h1, h2, h3 { line-height: 1.2; margin: 0 0 .5rem; }
+img { max-width: 100%; display: block; }
+button, input, select, textarea { font: inherit; color: inherit; }
+[hidden] { display: none !important; }
+
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: .4rem;
+  border: 0; border-radius: 999px; padding: .7rem 1.2rem;
+  background: var(--verde); color: #fff; font-weight: 600; cursor: pointer;
+  min-height: 44px; text-decoration: none; transition: filter .15s, transform .05s;
+}
+.btn:hover { filter: brightness(1.1); }
+.btn:active { transform: scale(.98); }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
+.btn.marrom { background: var(--marrom); }
+.btn.claro { background: var(--creme-2); color: var(--texto); }
+.btn.perigo { background: var(--vermelho); }
+.btn.contorno { background: transparent; color: var(--verde); box-shadow: inset 0 0 0 2px var(--verde); }
+.btn.pequeno { padding: .35rem .8rem; min-height: 34px; font-size: .9rem; }
+.btn.bloco { width: 100%; }
+
+.campo { display: block; margin-bottom: .9rem; }
+.campo > span { display: block; font-weight: 600; margin-bottom: .3rem; font-size: .95rem; }
+.campo input, .campo select, .campo textarea {
+  width: 100%; padding: .7rem .8rem; border: 1.5px solid var(--borda);
+  border-radius: 10px; background: #fff; min-height: 44px;
+}
+.campo textarea { resize: vertical; min-height: 70px; }
+.campo input:focus, .campo select:focus, .campo textarea:focus {
+  outline: none; border-color: var(--verde); box-shadow: 0 0 0 3px rgba(44, 80, 52, .15);
+}
+.dica { color: var(--texto-suave); font-size: .85rem; }
+
+.aviso-demo {
+  background: var(--amarelo); color: #3a2a00; text-align: center;
+  font-size: .85rem; padding: .35rem .8rem; font-weight: 600;
+}
+
+.toast {
+  position: fixed; left: 50%; bottom: 1.2rem; transform: translateX(-50%);
+  background: var(--texto); color: #fff; padding: .75rem 1.1rem; border-radius: 12px;
+  box-shadow: var(--sombra); z-index: 1000; max-width: 92vw; font-weight: 500;
+}
+.toast.erro { background: var(--vermelho); }
+
+.modal-fundo {
+  position: fixed; inset: 0; background: rgba(30, 24, 18, .55); z-index: 500;
+  display: flex; align-items: flex-end; justify-content: center;
+}
+.modal {
+  background: var(--branco); width: 100%; max-width: 560px; max-height: 92vh; overflow: auto;
+  border-radius: 20px 20px 0 0; padding: 1.2rem 1.2rem 1.5rem; box-shadow: var(--sombra);
+}
+@media (min-width: 700px) {
+  .modal-fundo { align-items: center; }
+  .modal { border-radius: 20px; }
+}
+.modal-topo { display: flex; justify-content: space-between; align-items: center; margin-bottom: .8rem; }
+.fechar { background: none; border: 0; font-size: 1.8rem; line-height: 1; cursor: pointer; color: var(--texto-suave); padding: .2rem .5rem; }
+
+.foto-vazia {
+  background: var(--creme-2) url("../img/logo.jpg") center / 55% no-repeat;
+  opacity: .55;
+}

@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#2c5034">
+  <meta name="robots" content="noindex">
+  <title>Mamute Café - Caixa</title>
+  <link rel="icon" href="img/logo.jpg">
+  <link rel="stylesheet" href="css/estilo.css">
+  <link rel="stylesheet" href="css/caixa.css">
+</head>
+<body>
+  <!-- Login -->
+  <section id="tela-login" class="tela-login" hidden>
+    <form id="form-login" class="cartao-login">
+      <img src="img/logo.jpg" alt="Mamute cafeteria" class="login-logo">
+      <h1>Painel do caixa</h1>
+      <label class="campo"><span>E-mail</span><input type="email" id="login-email" autocomplete="username" required></label>
+      <label class="campo"><span>Senha</span><input type="password" id="login-senha" autocomplete="current-password" required></label>
+      <button class="btn bloco" type="submit">Entrar</button>
+      <p class="dica" id="dica-demo" hidden>Modo demonstração: digite qualquer e-mail e senha.</p>
+    </form>
+  </section>
+
+  <!-- Painel -->
+  <section id="tela-painel" hidden>
+    <header class="barra">
+      <div class="marca"><img src="img/logo.jpg" alt=""><strong id="nome-loja">Mamute Café</strong></div>
+      <nav class="abas" role="tablist">
+        <button class="aba ativa" data-aba="pedidos" role="tab">Pedidos <span class="contador" id="cont-novos" hidden>0</span></button>
+        <button class="aba" data-aba="cardapio" role="tab">Cardápio</button>
+        <button class="aba" data-aba="relatorio" role="tab">Relatório</button>
+        <button class="aba" data-aba="qrcodes" role="tab">QR Codes</button>
+        <button class="aba" data-aba="ajustes" role="tab">Ajustes</button>
+      </nav>
+      <div class="acoes-barra">
+        <span class="conexao" id="conexao" title="Conexão">●</span>
+        <button class="btn pequeno marrom" id="btn-som">🔔 Ativar som</button>
+      </div>
+    </header>
+
+    <!-- PEDIDOS -->
+    <main class="painel" data-painel="pedidos">
+      <div class="colunas">
+        <section class="coluna">
+          <h2>Novos <span id="n-recebido"></span></h2>
+          <div class="lista" id="col-recebido"></div>
+        </section>
+        <section class="coluna">
+          <h2>Em preparo <span id="n-preparo"></span></h2>
+          <div class="lista" id="col-preparo"></div>
+        </section>
+        <section class="coluna">
+          <h2>Prontos <span id="n-pronto"></span></h2>
+          <div class="lista" id="col-pronto"></div>
+        </section>
+      </div>
+      <section class="finalizados">
+        <h2>Finalizados hoje</h2>
+        <div id="lista-finalizados"></div>
+      </section>
+    </main>
+
+    <!-- CARDÁPIO -->
+    <main class="painel" data-painel="cardapio" hidden>
+      <div class="cabecalho-secao">
+        <h2>Itens do cardápio</h2>
+        <button class="btn" id="btn-novo-item">+ Novo item</button>
+      </div>
+      <div id="tabela-itens"></div>
+
+      <div class="cabecalho-secao">
+        <h2>Categorias</h2>
+        <form id="form-categoria" class="linha-form">
+          <input id="nova-categoria" maxlength="40" placeholder="Nova categoria" required>
+          <button class="btn pequeno" type="submit">Adicionar</button>
+        </form>
+      </div>
+      <div id="lista-categorias"></div>
+    </main>
+
+    <!-- RELATÓRIO -->
+    <main class="painel" data-painel="relatorio" hidden>
+      <div class="filtros">
+        <div class="atalhos">
+          <button class="btn pequeno claro" data-periodo="hoje">Hoje</button>
+          <button class="btn pequeno claro" data-periodo="ontem">Ontem</button>
+          <button class="btn pequeno claro" data-periodo="7">Últimos 7 dias</button>
+          <button class="btn pequeno claro" data-periodo="mes">Este mês</button>
+          <button class="btn pequeno claro" data-periodo="mes-passado">Mês passado</button>
+        </div>
+        <label>De <input type="date" id="rel-de"></label>
+        <label>Até <input type="date" id="rel-ate"></label>
+        <button class="btn pequeno" id="btn-gerar">Gerar</button>
+        <button class="btn pequeno contorno" id="btn-csv">Baixar planilha (CSV)</button>
+      </div>
+      <div id="relatorio"></div>
+    </main>
+
+    <!-- QR CODES -->
+    <main class="painel" data-painel="qrcodes" hidden>
+      <div class="nao-imprimir">
+        <p>Imprima e coloque um QR Code em cada mesa. O cliente aponta a câmera do celular e o pedido já vem com o número da mesa.
+          Use o de "Para viagem" no balcão. Num tablet fixo na mesa, basta abrir o mesmo endereço do QR Code daquela mesa.</p>
+        <label class="campo"><span>Endereço do cardápio</span><input id="qr-base"></label>
+        <p class="dica" id="qr-aviso" hidden>Atenção: este endereço só funciona neste computador. Gere os QR Codes depois que o site estiver publicado na internet.</p>
+        <button class="btn" id="btn-imprimir">Imprimir QR Codes</button>
+      </div>
+      <div class="grade-qr" id="grade-qr"></div>
+    </main>
+
+    <!-- AJUSTES -->
+    <main class="painel" data-painel="ajustes" hidden>
+      <form id="form-ajustes" class="cartao" style="max-width:480px">
+        <label class="campo"><span>Nome do café</span><input id="aj-nome" maxlength="60" required></label>
+        <label class="campo"><span>Número de mesas</span><input id="aj-mesas" type="number" min="1" max="200" required></label>
+        <label class="interruptor"><input type="checkbox" id="aj-aceitando"> <span>Aceitando pedidos pelo cardápio digital</span></label>
+        <button class="btn" type="submit">Salvar</button>
+      </form>
+      <div class="cartao" style="max-width:480px">
+        <p>Conectado como <strong id="usuario-email"></strong></p>
+        <button class="btn claro" id="btn-sair">Sair</button>
+        <button class="btn perigo" id="btn-reset-demo" hidden>Apagar dados de demonstração</button>
+      </div>
+    </main>
+  </section>
+
+  <!-- Modal do item -->
+  <div class="modal-fundo" id="modal-item" hidden>
+    <form class="modal" id="form-item" role="dialog" aria-modal="true" aria-labelledby="titulo-item">
+      <div class="modal-topo">
+        <h2 id="titulo-item">Item</h2>
+        <button class="fechar" type="button" data-fechar aria-label="Fechar">×</button>
+      </div>
+      <div class="foto-editor">
+        <div class="foto-previa foto-vazia" id="foto-previa"></div>
+        <div>
+          <label class="btn pequeno marrom">Escolher foto<input type="file" id="item-foto" accept="image/*" hidden></label>
+          <button class="btn pequeno claro" type="button" id="btn-tirar-foto">Remover foto</button>
+          <p class="dica">Fotos grandes são reduzidas automaticamente.</p>
+        </div>
+      </div>
+      <label class="campo"><span>Nome *</span><input id="item-nome" maxlength="80" required></label>
+      <label class="campo"><span>Descrição</span><textarea id="item-desc" maxlength="300"></textarea></label>
+      <div class="duas">
+        <label class="campo"><span>Preço (R$) *</span><input id="item-preco" inputmode="decimal" placeholder="0,00" required></label>
+        <label class="campo"><span>Categoria</span><select id="item-categoria"></select></label>
+      </div>
+      <div class="duas">
+        <label class="campo"><span>Ordem na lista</span><input id="item-ordem" type="number" value="0"></label>
+        <label class="interruptor"><input type="checkbox" id="item-disponivel" checked> <span>Disponível</span></label>
+      </div>
+      <button class="btn bloco" type="submit" id="btn-salvar-item">Salvar</button>
+    </form>
+  </div>
+
+  <script src="config.js"></script>
+  <script src="vendor/supabase.js"></script>
+  <script src="vendor/qrcode.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/comum.js"></script>
+  <script src="js/caixa.js"></script>
+</body>
+</html>

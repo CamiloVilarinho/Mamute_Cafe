@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#2c5034">
+  <title>Mamute Café - Cardápio</title>
+  <link rel="icon" href="img/logo.jpg">
+  <link rel="stylesheet" href="css/estilo.css">
+  <link rel="stylesheet" href="css/cliente.css">
+</head>
+<body>
+  <header class="topo">
+    <img src="img/logo.jpg" alt="Mamute cafeteria" class="topo-logo">
+    <div class="topo-texto">
+      <h1 id="nome-loja">Mamute Café</h1>
+      <p class="local" id="local-atual"></p>
+    </div>
+  </header>
+
+  <div id="faixa-acompanhar" class="faixa" hidden>
+    <button class="faixa-btn" id="btn-acompanhar"></button>
+  </div>
+  <div id="faixa-fechado" class="faixa fechado" hidden>
+    No momento não estamos recebendo pedidos por aqui. Fale com nossa equipe no caixa.
+  </div>
+
+  <nav class="categorias" id="categorias" aria-label="Categorias"></nav>
+
+  <main id="cardapio" class="cardapio">
+    <p class="carregando">Carregando cardápio…</p>
+  </main>
+
+  <div class="barra-carrinho" id="barra-carrinho" hidden>
+    <button class="btn marrom bloco" id="btn-ver-carrinho">
+      <span>Ver pedido</span>
+      <span class="badge" id="qtd-carrinho">0</span>
+      <span class="sep">·</span>
+      <span id="total-carrinho">R$ 0,00</span>
+    </button>
+  </div>
+
+  <!-- Carrinho -->
+  <div class="modal-fundo" id="modal-carrinho" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="titulo-carrinho">
+      <div class="modal-topo">
+        <h2 id="titulo-carrinho">Seu pedido</h2>
+        <button class="fechar" data-fechar aria-label="Fechar">×</button>
+      </div>
+      <div id="linhas-carrinho"></div>
+      <div class="total-linha"><span>Total</span><strong id="total-modal">R$ 0,00</strong></div>
+
+      <form id="form-pedido" novalidate>
+        <label class="campo">
+          <span>Seu nome *</span>
+          <input id="cliente-nome" maxlength="60" autocomplete="given-name" placeholder="Como podemos te chamar?" required>
+        </label>
+
+        <fieldset class="onde">
+          <legend>Onde você vai consumir?</legend>
+          <label class="opcao"><input type="radio" name="tipo" value="mesa"> <span>Na mesa</span></label>
+          <select id="mesa-select" aria-label="Número da mesa"></select>
+          <label class="opcao"><input type="radio" name="tipo" value="viagem"> <span>Para viagem</span></label>
+        </fieldset>
+
+        <label class="campo">
+          <span>Observação geral (opcional)</span>
+          <textarea id="obs-geral" maxlength="300" placeholder="Ex.: trazer tudo junto"></textarea>
+        </label>
+
+        <p class="pagamento">O pagamento é feito no caixa ou com nossa equipe na mesa.</p>
+        <button class="btn bloco" type="submit" id="btn-enviar">Enviar pedido</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Confirmação / acompanhamento -->
+  <div class="modal-fundo" id="modal-confirmacao" hidden>
+    <div class="modal confirmacao" role="dialog" aria-modal="true" aria-labelledby="titulo-confirmacao">
+      <img src="img/logo.jpg" alt="" class="confirma-logo">
+      <h2 id="titulo-confirmacao">Pedido enviado!</h2>
+      <p class="numero-pedido">Nº <strong id="conf-numero">-</strong></p>
+      <p id="conf-texto"></p>
+      <ol class="etapas" id="conf-etapas">
+        <li data-status="recebido">Recebido</li>
+        <li data-status="preparo">Em preparo</li>
+        <li data-status="pronto">Pronto</li>
+        <li data-status="entregue">Entregue</li>
+      </ol>
+      <p class="cancelado" id="conf-cancelado" hidden>Este pedido foi cancelado. Fale com nossa equipe no caixa.</p>
+      <p class="pagamento">Total: <strong id="conf-total"></strong> · pagamento no caixa ou na mesa.</p>
+      <button class="btn bloco" id="btn-novo-pedido">Fazer outro pedido</button>
+    </div>
+  </div>
+
+  <script src="config.js"></script>
+  <script src="vendor/supabase.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/comum.js"></script>
+  <script src="js/cliente.js"></script>
+</body>
+</html>
