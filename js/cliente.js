@@ -99,6 +99,7 @@
               <div class="item-corpo">
                 <h3 class="item-nome">${esc(it.nome)}</h3>
                 <p class="item-desc">${esc(it.descricao)}</p>
+                ${it.ingredientes ? `<p class="item-ingr"><strong>Ingredientes:</strong> ${esc(it.ingredientes)}</p>` : ""}
                 <div class="item-rodape">
                   <span class="preco">${dinheiro(it.preco)}</span>
                   <span data-passo="${it.id}">${it.disponivel ? passoHtml(it.id) : `<span class="etiqueta-esgotado">Esgotado</span>`}</span>

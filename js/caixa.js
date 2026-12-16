@@ -278,7 +278,7 @@
         <tbody>${ordenados.map((it) => `
           <tr>
             <td>${it.foto_url ? `<img class="miniatura" src="${esc(it.foto_url)}" alt="">` : `<div class="miniatura foto-vazia"></div>`}</td>
-            <td><strong>${esc(it.nome)}</strong><br><span class="dica">${esc(it.descricao)}</span></td>
+            <td><strong>${esc(it.nome)}</strong><br><span class="dica">${esc(it.descricao)}</span>${it.ingredientes ? `<br><span class="dica"><em>Ingredientes:</em> ${esc(it.ingredientes)}</span>` : ""}</td>
             <td>${esc(nomeCategoria(it.categoria_id))}</td>
             <td class="num">${dinheiro(it.preco)}</td>
             <td><label class="interruptor" style="margin:0"><input type="checkbox" data-disp="${it.id}" ${it.disponivel ? "checked" : ""}> <span>${it.disponivel ? "Sim" : "Esgotado"}</span></label></td>
@@ -326,6 +326,7 @@
     $("#titulo-item").textContent = it ? "Editar item" : "Novo item";
     $("#item-nome").value = it ? it.nome : "";
     $("#item-desc").value = it ? it.descricao : "";
+    $("#item-ingredientes").value = it ? (it.ingredientes || "") : "";
     $("#item-preco").value = it ? Number(it.preco).toFixed(2).replace(".", ",") : "";
     $("#item-ordem").value = it ? it.ordem : 0;
     $("#item-disponivel").checked = it ? it.disponivel : true;
@@ -374,6 +375,7 @@
         id: itemEditando && itemEditando.id,
         nome,
         descricao: $("#item-desc").value.trim(),
+        ingredientes: $("#item-ingredientes").value.trim(),
         preco: Math.round(preco * 100) / 100,
         categoria_id: Number($("#item-categoria").value) || null,
         ordem: Number($("#item-ordem").value) || 0,

@@ -45,8 +45,10 @@ body { padding-bottom: 6rem; }
 .item-foto { width: 118px; flex: 0 0 118px; object-fit: cover; aspect-ratio: 1; height: 100%; }
 .item-corpo { padding: .7rem .8rem; display: flex; flex-direction: column; flex: 1; min-width: 0; }
 .item-nome { font-weight: 700; font-size: 1.02rem; margin: 0 0 .2rem; }
-.item-desc { color: var(--texto-suave); font-size: .88rem; margin: 0 0 .5rem; flex: 1; }
-.item-rodape { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.item-desc { color: var(--texto-suave); font-size: .88rem; margin: 0 0 .35rem; }
+.item-ingr { color: var(--texto-suave); font-size: .8rem; margin: 0 0 .5rem; }
+.item-ingr strong { color: var(--texto); font-weight: 600; }
+.item-rodape { margin-top: auto; display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
 .preco { font-weight: 700; color: var(--marrom-escuro); }
 .item.esgotado { opacity: .55; }
 .etiqueta-esgotado { font-size: .8rem; font-weight: 700; color: var(--vermelho); }

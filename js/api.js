@@ -78,6 +78,7 @@
         const dados = {
           nome: it.nome,
           descricao: it.descricao || "",
+          ingredientes: it.ingredientes || "",
           preco: it.preco,
           categoria_id: it.categoria_id || null,
           foto_url: it.foto_url || null,
@@ -170,7 +171,7 @@
   // Modo demonstração (localStorage + aviso entre abas do navegador)
   // ------------------------------------------------------------------
   function criarDemo() {
-    const CHAVE = "mamute_demo_v1";
+    const CHAVE = "mamute_demo_v2";
     const canal = "BroadcastChannel" in window ? new BroadcastChannel("mamute_demo") : null;
     const ouvintes = new Set();
 
@@ -187,11 +188,11 @@
           { id: 5, nome: "Doces e tortas", ordem: 5 },
         ],
         itens: [
-          { id: 1, categoria_id: 1, nome: "Espresso", descricao: "Café espresso curto, feito na hora.", preco: 6, foto_url: null, disponivel: true, ordem: 1, criado_em: agora },
-          { id: 2, categoria_id: 2, nome: "Chá de camomila", descricao: "Chá quente de camomila, servido em xícara.", preco: 7, foto_url: null, disponivel: true, ordem: 1, criado_em: agora },
-          { id: 3, categoria_id: 3, nome: "Suco de laranja", descricao: "Suco natural de laranja, 300 ml.", preco: 9, foto_url: null, disponivel: true, ordem: 1, criado_em: agora },
-          { id: 4, categoria_id: 4, nome: "Pão de queijo", descricao: "Porção com 3 pães de queijo quentinhos.", preco: 5.5, foto_url: null, disponivel: true, ordem: 1, criado_em: agora },
-          { id: 5, categoria_id: 5, nome: "Torta de limão", descricao: "Fatia de torta de limão com merengue.", preco: 12, foto_url: null, disponivel: true, ordem: 1, criado_em: agora },
+          { id: 1, categoria_id: 1, nome: "Espresso", descricao: "Café espresso curto, feito na hora.", ingredientes: "Café 100% arábica", preco: 6, foto_url: null, disponivel: true, ordem: 1, criado_em: agora },
+          { id: 2, categoria_id: 2, nome: "Chá de camomila", descricao: "Chá quente de camomila, servido em xícara.", ingredientes: "Flores de camomila e água", preco: 7, foto_url: null, disponivel: true, ordem: 1, criado_em: agora },
+          { id: 3, categoria_id: 3, nome: "Suco de laranja", descricao: "Suco natural de laranja, 300 ml.", ingredientes: "Laranja (sem açúcar)", preco: 9, foto_url: null, disponivel: true, ordem: 1, criado_em: agora },
+          { id: 4, categoria_id: 4, nome: "Pão de queijo", descricao: "Porção com 3 pães de queijo quentinhos.", ingredientes: "Polvilho, queijo, ovos, leite e óleo", preco: 5.5, foto_url: null, disponivel: true, ordem: 1, criado_em: agora },
+          { id: 5, categoria_id: 5, nome: "Torta de limão", descricao: "Fatia de torta de limão com merengue.", ingredientes: "Massa de biscoito, leite condensado, limão, creme de leite, claras e açúcar", preco: 12, foto_url: null, disponivel: true, ordem: 1, criado_em: agora },
         ],
         pedidos: [],
       };
@@ -261,7 +262,7 @@
       async saveItem(it) {
         const db = ler();
         const dados = {
-          nome: it.nome, descricao: it.descricao || "", preco: Number(it.preco),
+          nome: it.nome, descricao: it.descricao || "", ingredientes: it.ingredientes || "", preco: Number(it.preco),
           categoria_id: it.categoria_id || null, foto_url: it.foto_url || null,
           disponivel: it.disponivel !== false, ordem: it.ordem || 0,
         };
