@@ -194,6 +194,16 @@ grant execute on function public.fazer_pedido(text, text, int, text, jsonb) to a
 grant execute on function public.consultar_pedido(uuid) to anon, authenticated;
 grant execute on function public.is_admin() to anon, authenticated;
 
+-- ---------- Permissões de acesso pela API ----------
+-- (as regras de RLS abaixo é que decidem o que cada um pode fazer)
+grant usage on schema public to anon, authenticated;
+grant select on public.configuracoes, public.categorias, public.itens to anon, authenticated;
+grant insert, update, delete on public.configuracoes, public.categorias, public.itens to authenticated;
+grant select, insert, update, delete on public.pedidos, public.pedido_itens to authenticated;
+grant select on public.admins to authenticated;
+grant usage, select on all sequences in schema public to authenticated;
+revoke all on public.pedidos, public.pedido_itens, public.admins from anon;
+
 -- ---------- Segurança (Row Level Security) ----------
 
 alter table public.configuracoes enable row level security;
