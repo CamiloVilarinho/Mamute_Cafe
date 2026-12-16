@@ -156,10 +156,13 @@
     pronto: { status: "entregue", texto: "Entregue" },
   };
 
+  function textoLocal(p) {
+    if (p.tipo === "mesa") return "Mesa " + p.mesa;
+    if (p.tipo === "balcao") return "Balcão";
+    return "Viagem";
+  }
   function localHtml(p) {
-    return p.tipo === "mesa"
-      ? `<span class="pedido-local">Mesa ${p.mesa}</span>`
-      : `<span class="pedido-local viagem">Viagem</span>`;
+    return `<span class="pedido-local ${p.tipo === "mesa" ? "" : p.tipo}">${textoLocal(p)}</span>`;
   }
   function pagoHtml(p) {
     return `<button class="pago-btn ${p.pago ? "sim" : "nao"}" data-pago="${p.id}" title="Clique para alterar">${p.pago ? "✓ Pago" : "Não pago"}</button>`;
@@ -214,7 +217,7 @@
             <td><strong>#${p.numero}</strong></td>
             <td>${hora(p.criado_em)}</td>
             <td>${esc(p.cliente_nome)}</td>
-            <td>${p.tipo === "mesa" ? "Mesa " + p.mesa : "Viagem"}</td>
+            <td>${textoLocal(p)}</td>
             <td>${(p.pedido_itens || []).map((l) => `${l.quantidade}× ${esc(l.nome)}`).join(", ")}</td>
             <td class="num">${dinheiro(p.total)}</td>
             <td>${p.status === "cancelado" ? "Cancelado" : "Entregue"}</td>
@@ -491,6 +494,7 @@
     const dias = [...porDia.values()].sort((a, b) => a.dia.localeCompare(b.dia));
     const mesa = validos.filter((p) => p.tipo === "mesa");
     const viagem = validos.filter((p) => p.tipo === "viagem");
+    const balcao = validos.filter((p) => p.tipo === "balcao");
     const soma = (l) => l.reduce((s, p) => s + Number(p.total), 0);
     const fmtDia = (k) => k.split("-").reverse().join("/");
 
@@ -516,9 +520,10 @@
             ${dias.length ? `<table class="tabela"><thead><tr><th>Dia</th><th class="num">Pedidos</th><th class="num">Total</th></tr></thead><tbody>
               ${dias.map((d) => `<tr><td>${fmtDia(d.dia)}</td><td class="num">${d.n}</td><td class="num">${dinheiro(d.valor)}</td></tr>`).join("")}
             </tbody></table>` : `<p class="dica">Sem vendas no período.</p>`}
-            <h3>Mesa x Viagem</h3>
+            <h3>Por origem do pedido</h3>
             <table class="tabela"><thead><tr><th>Tipo</th><th class="num">Pedidos</th><th class="num">Total</th></tr></thead><tbody>
               <tr><td>Na mesa</td><td class="num">${mesa.length}</td><td class="num">${dinheiro(soma(mesa))}</td></tr>
+              <tr><td>Tablet do balcão</td><td class="num">${balcao.length}</td><td class="num">${dinheiro(soma(balcao))}</td></tr>
               <tr><td>Para viagem</td><td class="num">${viagem.length}</td><td class="num">${dinheiro(soma(viagem))}</td></tr>
             </tbody></table>
           </div>
@@ -532,7 +537,7 @@
     for (const p of relatorioAtual.pedidos) {
       linhas.push([
         U.data(p.criado_em), hora(p.criado_em), p.numero, p.cliente_nome,
-        p.tipo === "mesa" ? "Mesa" : "Viagem", p.mesa || "",
+        textoLocal(p).replace(/ \d+$/, ""), p.mesa || "",
         (p.pedido_itens || []).map((l) => `${l.quantidade}x ${l.nome}`).join(" | "),
         Number(p.total).toFixed(2).replace(".", ","), p.status, p.pago ? "Sim" : "Não",
       ]);
@@ -571,6 +576,8 @@
       cartoes.push({ titulo: `Mesa ${i}`, url: `${base}${sep}mesa=${i}` });
     }
     cartoes.push({ titulo: "Para viagem", url: `${base}${sep}viagem` });
+    $("#link-balcao").textContent = `${base}${sep}balcao`;
+    $("#link-balcao").href = `${base}${sep}balcao`;
     $("#grade-qr").innerHTML = cartoes.map((c) => `
       <div class="qr-cartao">
         <img class="logo" src="img/logo.jpg" alt="">

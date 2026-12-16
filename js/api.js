@@ -300,7 +300,7 @@
         const nome = String(p.cliente_nome || "").trim();
         if (!cfgLoja.aceitando_pedidos) throw erro("No momento não estamos aceitando pedidos pelo sistema.");
         if (!nome || nome.length > 60) throw erro("Informe seu nome (até 60 letras).");
-        if (!["mesa", "viagem"].includes(p.tipo)) throw erro("Tipo de pedido inválido.");
+        if (!["mesa", "balcao", "viagem"].includes(p.tipo)) throw erro("Tipo de pedido inválido.");
         if (p.tipo === "mesa" && !(p.mesa >= 1 && p.mesa <= cfgLoja.num_mesas)) throw erro("Mesa inválida.");
         if (!Array.isArray(p.itens) || !p.itens.length) throw erro("O pedido precisa ter itens.");
 

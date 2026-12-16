@@ -6,7 +6,7 @@ Sistema para os clientes do Mamute Café fazerem pedidos pelo celular (QR Code n
 
 | Página | Para quem | O que faz |
 |---|---|---|
-| `index.html` | Clientes | Cardápio com fotos e categorias, carrinho com observações, nome do cliente, mesa ou viagem, e acompanhamento do pedido (recebido, em preparo, pronto, entregue). |
+| `index.html` | Clientes | Cardápio com fotos e categorias, carrinho com observações, nome do cliente, mesa (pelo QR Code), tablet do balcão ou viagem, e acompanhamento do pedido (recebido, em preparo, pronto, entregue). |
 | `caixa.html` | Beta (com senha) | **Pedidos** chegando na hora com aviso sonoro; **Cardápio** para incluir, editar, excluir ou marcar item como esgotado, com foto; **Relatório** de vendas por período (com planilha CSV); **QR Codes** prontos para imprimir; **Ajustes** (número de mesas, pausar pedidos). |
 
 - O pagamento é feito no caixa ou na mesa. No painel, cada pedido tem o botão "Pago / Não pago".
@@ -64,7 +64,8 @@ Essas duas informações podem ficar públicas: a segurança vem das regras do b
 
 - **Caixa**: abra `https://SEU-USUARIO.github.io/Mamute_Cafe/caixa.html` no computador, entre com o e-mail e a senha da Beta e clique em **🔔 Ativar som** se o botão aparecer. Deixe a aba aberta.
 - **QR Codes**: na aba **QR Codes** do caixa, clique em **Imprimir QR Codes**. Cada mesa tem o seu, e há um de "Para viagem" para o balcão.
-- **Tablet na mesa**: abra no tablet o endereço do QR Code daquela mesa (ex.: `.../Mamute_Cafe/?mesa=2`).
+- **Tablet do balcão**: abra no tablet `https://SEU-USUARIO.github.io/Mamute_Cafe/?balcao` e salve na tela inicial. O cliente informa só o nome (sem mesa). Depois de enviar, a tela mostra o número do pedido e volta sozinha ao cardápio em 20 segundos, pronta para o próximo cliente. Se alguém largar um pedido pela metade, ele é limpo após 2 minutos sem uso.
+- **QR Code da mesa**: o número da mesa já vai automaticamente; o cliente só informa o nome.
 - **Mais mesas**: em **Ajustes**, mude o número de mesas e imprima os QR Codes novos.
 - **Itens de teste**: depois de cadastrar o cardápio real, exclua os 5 itens de teste em **Cardápio**.
 

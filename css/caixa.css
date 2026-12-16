@@ -40,6 +40,7 @@
 .pedido-num { font-size: 1.6rem; font-weight: 800; color: var(--verde); }
 .pedido-local { background: var(--marrom); color: #fff; border-radius: 999px; padding: .1rem .7rem; font-weight: 700; font-size: .9rem; }
 .pedido-local.viagem { background: var(--texto); }
+.pedido-local.balcao { background: var(--verde); }
 .pedido-cliente { font-weight: 700; font-size: 1.05rem; margin: .2rem 0; }
 .pedido-hora { color: var(--texto-suave); font-size: .85rem; }
 .pedido-hora.atrasado { color: var(--vermelho); font-weight: 700; }

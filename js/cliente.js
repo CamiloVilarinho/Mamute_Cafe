@@ -5,14 +5,21 @@
   const Api = window.Api;
 
   // ---------- De onde o cliente está pedindo ----------
-  // QR Code da mesa: index.html?mesa=3   |   Balcão/viagem: index.html?viagem
+  // QR Code da mesa:     index.html?mesa=3   (mesa automática, só pede o nome)
+  // Tablet do balcão:     index.html?balcao   (sem mesa, só o nome; limpa para o próximo cliente)
+  // QR para viagem:       index.html?viagem
+  // Sem nada no endereço: o cliente escolhe mesa ou viagem
   const params = new URLSearchParams(location.search);
   const local = (() => {
     const m = parseInt(params.get("mesa"), 10);
     if (m > 0) return { tipo: "mesa", mesa: m };
+    if (params.has("balcao")) return { tipo: "balcao", mesa: null };
     if (params.has("viagem")) return { tipo: "viagem", mesa: null };
     return { tipo: null, mesa: null };
   })();
+  // aparelho compartilhado: não guarda nome nem pedido anterior entre clientes
+  const compartilhado = local.tipo === "balcao";
+  const SEGUNDOS_RECOMECAR = 20;
 
   const CHAVE_CARRINHO = "mamute_carrinho_" + (local.mesa || local.tipo || "geral");
   const CHAVE_ULTIMO = "mamute_ultimo_pedido";
@@ -151,6 +158,7 @@
   function textoLocal() {
     if (local.tipo === "mesa") return `Mesa ${local.mesa}`;
     if (local.tipo === "viagem") return "Para viagem";
+    if (local.tipo === "balcao") return "Pedido no balcão";
     return "";
   }
 
@@ -164,10 +172,10 @@
 
     const tipoInicial = local.tipo || "mesa";
     $$("input[name=tipo]").forEach((r) => { r.checked = r.value === tipoInicial; });
-    // mesa vinda do QR Code fica travada; quem não tem mesa escolhe
-    sel.disabled = local.tipo === "mesa";
+    // mesa do QR Code, balcão e viagem já vêm definidos: o cliente só informa o nome
+    $(".onde").hidden = !!local.tipo;
     atualizarSelectMesa();
-    $("#cliente-nome").value = localStorage.getItem(CHAVE_NOME) || "";
+    if (!$("#cliente-nome").value) $("#cliente-nome").value = compartilhado ? "" : (localStorage.getItem(CHAVE_NOME) || "");
   }
   function atualizarSelectMesa() {
     const tipo = ($("input[name=tipo]:checked") || {}).value;
@@ -183,9 +191,9 @@
       return;
     }
     if (!carrinho.length) { toast("Seu pedido está vazio.", "erro"); return; }
-    const tipo = ($("input[name=tipo]:checked") || {}).value;
+    const tipo = local.tipo || ($("input[name=tipo]:checked") || {}).value;
     if (!tipo) { toast("Escolha se é na mesa ou para viagem.", "erro"); return; }
-    const mesa = tipo === "mesa" ? Number($("#mesa-select").value) : null;
+    const mesa = tipo === "mesa" ? (local.mesa || Number($("#mesa-select").value)) : null;
 
     const btn = $("#btn-enviar");
     btn.disabled = true;
@@ -198,11 +206,14 @@
         observacao: $("#obs-geral").value.trim(),
         itens: carrinho.map((l) => ({ item_id: l.item_id, quantidade: l.quantidade, observacao: (l.observacao || "").trim() })),
       });
-      localStorage.setItem(CHAVE_NOME, nome);
-      localStorage.setItem(CHAVE_ULTIMO, JSON.stringify({ token: r.token, numero: r.numero, nome, quando: Date.now() }));
+      if (!compartilhado) {
+        localStorage.setItem(CHAVE_NOME, nome);
+        localStorage.setItem(CHAVE_ULTIMO, JSON.stringify({ token: r.token, numero: r.numero, nome, quando: Date.now() }));
+      }
       carrinho = [];
       salvarCarrinho();
       $("#obs-geral").value = "";
+      if (compartilhado) $("#cliente-nome").value = "";
       fecharModal($("#modal-carrinho"));
       atualizarTudo();
       abrirAcompanhamento(r.token, { numero: r.numero, status: "recebido", total: r.total }, nome);
@@ -247,11 +258,26 @@
         if (r && (r.status === "entregue" || r.status === "cancelado")) clearInterval(acompanhamento);
       } catch (_) { /* tenta de novo no próximo ciclo */ }
     };
+    if (compartilhado) {
+      // tablet do balcão: mostra o número e volta ao cardápio para o próximo cliente
+      $("#conf-etapas").hidden = true;
+      $("#conf-texto").textContent = `${nome}, guarde o número do seu pedido. Vamos chamar pelo seu nome quando estiver pronto.`;
+      let falta = SEGUNDOS_RECOMECAR;
+      const btn = $("#btn-novo-pedido");
+      btn.textContent = `Novo pedido (${falta})`;
+      acompanhamento = setInterval(() => {
+        falta--;
+        btn.textContent = `Novo pedido (${falta})`;
+        if (falta <= 0) btn.click();
+      }, 1000);
+      return;
+    }
     consultar();
     acompanhamento = setInterval(consultar, 10000);
   }
 
   function verificarUltimoPedido() {
+    if (compartilhado) return;
     let ult = null;
     try { ult = JSON.parse(localStorage.getItem(CHAVE_ULTIMO)); } catch (_) { /* nada */ }
     // mostra o atalho só por 4 horas
@@ -301,8 +327,28 @@
   $("#form-pedido").addEventListener("submit", enviarPedido);
   $("#btn-novo-pedido").addEventListener("click", () => {
     fecharModal($("#modal-confirmacao"));
+    $("#btn-novo-pedido").textContent = "Fazer outro pedido";
     window.scrollTo({ top: 0, behavior: "smooth" });
   });
+
+  // ---------- Tablet do balcão: limpa tudo após 2 minutos sem uso ----------
+  if (compartilhado) {
+    let ultimoToque = Date.now();
+    ["pointerdown", "keydown", "input"].forEach((ev) =>
+      document.addEventListener(ev, () => { ultimoToque = Date.now(); }, true));
+    setInterval(() => {
+      const temAlgo = carrinho.length || $("#cliente-nome").value || !$("#modal-carrinho").hidden;
+      if (temAlgo && Date.now() - ultimoToque > 2 * 60 * 1000) {
+        carrinho = [];
+        salvarCarrinho();
+        $("#cliente-nome").value = "";
+        $("#obs-geral").value = "";
+        $$(".modal-fundo").forEach((m) => { if (!m.hidden) fecharModal(m); });
+        atualizarTudo();
+        window.scrollTo({ top: 0 });
+      }
+    }, 10000);
+  }
 
   // ---------- Início ----------
   async function carregarCardapio() {

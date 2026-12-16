@@ -39,7 +39,7 @@ create table if not exists public.pedidos (
   token         uuid not null default gen_random_uuid() unique,
   numero        int  not null,
   cliente_nome  text not null check (char_length(cliente_nome) between 1 and 60),
-  tipo          text not null check (tipo in ('mesa', 'viagem')),
+  tipo          text not null,
   mesa          int,
   observacao    text not null default '' check (char_length(observacao) <= 300),
   status        text not null default 'recebido'
@@ -47,8 +47,14 @@ create table if not exists public.pedidos (
   pago          boolean not null default false,
   total         numeric(10,2) not null default 0,
   criado_em     timestamptz not null default now(),
-  atualizado_em timestamptz not null default now(),
-  check ((tipo = 'mesa' and mesa is not null) or (tipo = 'viagem' and mesa is null))
+  atualizado_em timestamptz not null default now()
+);
+-- tipo: 'mesa' (QR Code da mesa), 'balcao' (tablet do balcão), 'viagem' (para levar)
+alter table public.pedidos drop constraint if exists pedidos_tipo_check;
+alter table public.pedidos drop constraint if exists pedidos_check;
+alter table public.pedidos drop constraint if exists pedidos_tipo_mesa_check;
+alter table public.pedidos add constraint pedidos_tipo_mesa_check check (
+  (tipo = 'mesa' and mesa is not null) or (tipo in ('balcao', 'viagem') and mesa is null)
 );
 create index if not exists pedidos_criado_em_idx on public.pedidos (criado_em);
 
@@ -115,7 +121,7 @@ begin
   if char_length(v_nome) < 1 or char_length(v_nome) > 60 then
     raise exception 'Informe seu nome (até 60 letras).';
   end if;
-  if p_tipo not in ('mesa', 'viagem') then
+  if p_tipo is null or p_tipo not in ('mesa', 'balcao', 'viagem') then
     raise exception 'Tipo de pedido inválido.';
   end if;
   if p_tipo = 'mesa' and (p_mesa is null or p_mesa < 1 or p_mesa > v_cfg.num_mesas) then
