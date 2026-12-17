@@ -21,6 +21,16 @@
       return erro("Sem conexão com a internet. Verifique e tente de novo.");
     }
     if (/Invalid login credentials/i.test(msg)) return erro("E-mail ou senha incorretos.");
+    if (/already registered|already been registered|already exists/i.test(msg)) return erro("Este e-mail já tem cadastro. Use outro e-mail.");
+    if (/signups? not allowed|signup.*disabled/i.test(msg)) {
+      return erro("O Supabase está bloqueando novos usuários. Ative \"Allow new users to sign up\" em Authentication > Sign In / Providers.");
+    }
+    if (/rate limit/i.test(msg)) {
+      return erro("O Supabase limitou o envio de e-mails. Desligue \"Confirm email\" em Authentication > Sign In / Providers > Email e tente de novo.");
+    }
+    if (/Password should be at least|weak.?password/i.test(msg)) return erro("A senha precisa ter pelo menos 6 caracteres.");
+    if (/invalid.*email|email.*invalid/i.test(msg)) return erro("E-mail inválido.");
+    if (/same.*password|different from the old/i.test(msg)) return erro("A nova senha precisa ser diferente da atual.");
     if (/Email not confirmed/i.test(msg)) return erro("Este e-mail ainda não foi confirmado no Supabase.");
     if (/row-level security|permission denied/i.test(msg)) {
       return erro("Sem permissão. Confira se este e-mail está liberado como administrador.");
@@ -163,6 +173,30 @@
       },
       async isAdmin() {
         return !!(await run(sb.rpc("is_admin")));
+      },
+
+      // ----- usuários do caixa -----
+      async listarUsuarios() {
+        return run(sb.rpc("listar_usuarios"));
+      },
+      async criarUsuario(email, senha) {
+        // cliente separado para não trocar a sessão de quem está logado
+        const temp = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_KEY, {
+          auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: "mamute-novo-usuario" },
+        });
+        const data = await run(temp.auth.signUp({ email, password: senha }));
+        const user = data && data.user;
+        if (!user || (Array.isArray(user.identities) && user.identities.length === 0)) {
+          throw erro("Este e-mail já tem cadastro. Use outro e-mail.");
+        }
+        try { await temp.auth.signOut(); } catch (_) { /* ignora */ }
+        await run(sb.rpc("adicionar_usuario", { p_user_id: user.id }));
+      },
+      async removerUsuario(userId) {
+        return run(sb.rpc("remover_usuario", { p_user_id: userId }));
+      },
+      async trocarSenha(nova) {
+        return run(sb.auth.updateUser({ password: nova }));
       },
     };
   }
@@ -360,7 +394,43 @@
         return () => ouvintes.delete(cb);
       },
 
-      async login() { sessionStorage.setItem("mamute_demo_login", "1"); return espera(); },
+      async login(email) {
+        const db = ler();
+        db.usuarios = db.usuarios || [];
+        if (!db.usuarios.length) {
+          db.usuarios.push({ user_id: "demo-1", email: email || "demo@mamute", criado_em: new Date().toISOString(), ultimo_acesso: null });
+        }
+        const u = db.usuarios.find((x) => x.email === email) || db.usuarios[0];
+        u.ultimo_acesso = new Date().toISOString();
+        gravar(db);
+        sessionStorage.setItem("mamute_demo_login", u.user_id);
+        return espera();
+      },
+      async listarUsuarios() {
+        const eu = sessionStorage.getItem("mamute_demo_login");
+        return espera((ler().usuarios || []).map((u) => ({ ...u, sou_eu: u.user_id === eu })));
+      },
+      async criarUsuario(email, senha) {
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw erro("E-mail inválido.");
+        if (!senha || senha.length < 6) throw erro("A senha precisa ter pelo menos 6 caracteres.");
+        const db = ler();
+        db.usuarios = db.usuarios || [];
+        if (db.usuarios.some((u) => u.email.toLowerCase() === email.toLowerCase())) throw erro("Este e-mail já tem cadastro. Use outro e-mail.");
+        db.usuarios.push({ user_id: "demo-" + Date.now(), email, criado_em: new Date().toISOString(), ultimo_acesso: null });
+        gravar(db);
+        return espera();
+      },
+      async removerUsuario(userId) {
+        if (userId === sessionStorage.getItem("mamute_demo_login")) throw erro("Você não pode remover o seu próprio usuário.");
+        const db = ler();
+        db.usuarios = (db.usuarios || []).filter((u) => u.user_id !== userId);
+        gravar(db);
+        return espera();
+      },
+      async trocarSenha(nova) {
+        if (!nova || nova.length < 6) throw erro("A senha precisa ter pelo menos 6 caracteres.");
+        return espera();
+      },
       async logout() { sessionStorage.removeItem("mamute_demo_login"); },
       async sessao() { return sessionStorage.getItem("mamute_demo_login") ? { email: "demonstração" } : null; },
       async isAdmin() { return true; },

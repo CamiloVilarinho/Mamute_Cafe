@@ -110,3 +110,7 @@
   .grade-qr { grid-template-columns: repeat(3, 1fr); gap: .5cm; }
   .qr-cartao { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
+
+.novo-usuario { border-top: 1px solid var(--creme-2); margin-top: 1rem; padding-top: 1rem; }
+.novo-usuario h3, .cartao h2 { color: var(--verde); }
+.voce { background: var(--verde-claro); color: var(--verde); border-radius: 999px; padding: .1rem .6rem; font-size: .8rem; font-weight: 700; }

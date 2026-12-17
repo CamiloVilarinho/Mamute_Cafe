@@ -72,10 +72,15 @@ create table if not exists public.pedido_itens (
 );
 create index if not exists pedido_itens_pedido_idx on public.pedido_itens (pedido_id);
 
--- Quem pode entrar no painel do caixa (e-mails dos administradores)
+-- Quem pode entrar no painel do caixa
 create table if not exists public.admins (
   email text primary key
 );
+alter table public.admins add column if not exists user_id uuid unique;
+-- liga cada e-mail cadastrado ao usuário correspondente
+update public.admins a set user_id = u.id
+  from auth.users u
+ where a.user_id is null and lower(u.email) = lower(a.email);
 
 -- ---------- Funções ----------
 
@@ -84,12 +89,86 @@ create or replace function public.is_admin()
 returns boolean
 language sql stable security definer set search_path = public
 as $$
-  select exists (
-    select 1 from auth.users u
-    join public.admins a on lower(a.email) = lower(u.email)
-    where u.id = auth.uid()
-  );
+  select auth.uid() is not null
+     and exists (select 1 from public.admins a where a.user_id = auth.uid());
 $$;
+
+-- ---------- Usuários do caixa (usadas pela aba Ajustes) ----------
+
+-- Lista quem tem acesso ao caixa
+create or replace function public.listar_usuarios()
+returns table (user_id uuid, email text, criado_em timestamptz, ultimo_acesso timestamptz, sou_eu boolean)
+language plpgsql stable security definer set search_path = public
+as $$
+begin
+  if not public.is_admin() then
+    raise exception 'Sem permissão.';
+  end if;
+  return query
+    select a.user_id, coalesce(u.email, a.email)::text, u.created_at, u.last_sign_in_at, a.user_id = auth.uid()
+      from public.admins a
+      left join auth.users u on u.id = a.user_id
+     where a.user_id is not null
+     order by u.created_at;
+end;
+$$;
+
+-- Dá acesso ao caixa a um usuário recém-criado pelo painel
+create or replace function public.adicionar_usuario(p_user_id uuid)
+returns void
+language plpgsql security definer set search_path = public
+as $$
+declare
+  v_email text;
+  v_criado timestamptz;
+begin
+  if not public.is_admin() then
+    raise exception 'Sem permissão.';
+  end if;
+  select u.email, u.created_at into v_email, v_criado from auth.users u where u.id = p_user_id;
+  if v_email is null then
+    raise exception 'Usuário não encontrado.';
+  end if;
+  -- só aceita contas criadas há pouco (pelo próprio painel), por segurança
+  if v_criado < now() - interval '10 minutes' then
+    raise exception 'Este e-mail já tinha cadastro antes. Use outro e-mail.';
+  end if;
+  insert into public.admins (email, user_id) values (lower(v_email), p_user_id)
+  on conflict (email) do update set user_id = excluded.user_id;
+  -- confirma o e-mail para a pessoa já conseguir entrar
+  begin
+    update auth.users set email_confirmed_at = coalesce(email_confirmed_at, now()) where id = p_user_id;
+  exception when others then null;
+  end;
+end;
+$$;
+
+-- Tira o acesso de um usuário (e apaga a conta dele)
+create or replace function public.remover_usuario(p_user_id uuid)
+returns void
+language plpgsql security definer set search_path = public
+as $$
+begin
+  if not public.is_admin() then
+    raise exception 'Sem permissão.';
+  end if;
+  if p_user_id = auth.uid() then
+    raise exception 'Você não pode remover o seu próprio usuário.';
+  end if;
+  delete from public.admins where user_id = p_user_id;
+  begin
+    delete from auth.users where id = p_user_id;
+  exception when others then null; -- sem acesso ao caixa já basta
+  end;
+end;
+$$;
+
+revoke all on function public.listar_usuarios() from public;
+revoke all on function public.adicionar_usuario(uuid) from public;
+revoke all on function public.remover_usuario(uuid) from public;
+grant execute on function public.listar_usuarios() to authenticated;
+grant execute on function public.adicionar_usuario(uuid) to authenticated;
+grant execute on function public.remover_usuario(uuid) to authenticated;
 
 -- Cliente envia o pedido. Os preços são buscados no banco (o cliente não
 -- consegue alterar valores). Retorna número do pedido e um código para
@@ -302,8 +381,10 @@ begin
 end $$;
 
 -- =====================================================================
--- ÚLTIMO PASSO: libere o e-mail da Beta para entrar no painel do caixa.
--- Troque o e-mail abaixo pelo e-mail usado em Authentication > Users,
--- tire os dois traços do começo da linha e rode só essa linha.
+-- ÚLTIMO PASSO (só na primeira instalação): libere o primeiro usuário.
+-- Crie o usuário em Authentication > Users > Add user (marque Auto Confirm),
+-- troque o e-mail abaixo, tire os dois traços do começo da linha e rode só
+-- essa linha. Os próximos usuários podem ser criados no próprio caixa
+-- (aba Ajustes).
 -- =====================================================================
--- insert into public.admins (email) values ('email-da-beta@exemplo.com') on conflict do nothing;
+-- insert into public.admins (email, user_id) select lower(email), id from auth.users where email = 'email@exemplo.com' on conflict (email) do update set user_id = excluded.user_id;

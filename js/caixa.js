@@ -114,7 +114,7 @@
     $$(".painel").forEach((p) => { p.hidden = p.dataset.painel !== aba; });
     if (aba === "relatorio" && !relatorioAtual) periodo("hoje");
     if (aba === "qrcodes") desenharQr();
-    if (aba === "ajustes") preencherAjustes();
+    if (aba === "ajustes") { preencherAjustes(); carregarUsuarios(); }
   }
   $$(".aba").forEach((b) => b.addEventListener("click", () => irPara(b.dataset.aba)));
   $("#btn-som").addEventListener("click", ativarSom);
@@ -621,6 +621,71 @@
       toast("Ajustes salvos.");
     } catch (err) { toast(msgErro(err), "erro"); }
   });
+  // ---------- Usuários do caixa ----------
+  const dataHora = (iso) => (iso ? `${U.data(iso)} ${hora(iso)}` : "nunca");
+  async function carregarUsuarios() {
+    const el = $("#lista-usuarios");
+    try {
+      const lista = await Api.listarUsuarios();
+      el.innerHTML = `
+        <div class="tabela-rolagem"><table class="tabela">
+          <thead><tr><th>E-mail</th><th>Criado em</th><th>Último acesso</th><th></th></tr></thead>
+          <tbody>${lista.map((u) => `
+            <tr>
+              <td>${esc(u.email)} ${u.sou_eu ? `<span class="voce">você</span>` : ""}</td>
+              <td>${u.criado_em ? U.data(u.criado_em) : ""}</td>
+              <td>${dataHora(u.ultimo_acesso)}</td>
+              <td>${u.sou_eu ? "" : `<button class="btn pequeno perigo" data-remover-usuario="${esc(u.user_id)}" data-email="${esc(u.email)}">Remover</button>`}</td>
+            </tr>`).join("")}
+          </tbody></table></div>`;
+    } catch (e) {
+      el.innerHTML = `<p class="dica">Não foi possível carregar os usuários. ${esc(msgErro(e))}</p>`;
+    }
+  }
+  $("#form-usuario").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const email = $("#nu-email").value.trim().toLowerCase();
+    const senha = $("#nu-senha").value;
+    if (senha.length < 6) return toast("A senha precisa ter pelo menos 6 caracteres.", "erro");
+    const btn = $("#form-usuario button");
+    btn.disabled = true;
+    btn.textContent = "Criando…";
+    try {
+      await Api.criarUsuario(email, senha);
+      $("#nu-email").value = "";
+      $("#nu-senha").value = "";
+      toast(`Usuário ${email} criado. Ele já pode entrar no caixa.`);
+      carregarUsuarios();
+    } catch (err) {
+      toast(msgErro(err), "erro");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Criar usuário";
+    }
+  });
+  document.addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-remover-usuario]");
+    if (!b) return;
+    if (!confirm(`Remover o acesso de ${b.dataset.email} ao caixa? A conta será apagada.`)) return;
+    try {
+      await Api.removerUsuario(b.dataset.removerUsuario);
+      toast("Usuário removido.");
+      carregarUsuarios();
+    } catch (err) { toast(msgErro(err), "erro"); }
+  });
+  $("#form-senha").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const nova = $("#ms-nova").value;
+    if (nova.length < 6) return toast("A senha precisa ter pelo menos 6 caracteres.", "erro");
+    if (nova !== $("#ms-repete").value) return toast("As duas senhas não são iguais.", "erro");
+    try {
+      await Api.trocarSenha(nova);
+      $("#ms-nova").value = "";
+      $("#ms-repete").value = "";
+      toast("Senha trocada.");
+    } catch (err) { toast(msgErro(err), "erro"); }
+  });
+
   $("#btn-sair").addEventListener("click", async () => {
     if (desligarTempoReal) desligarTempoReal();
     await Api.logout();

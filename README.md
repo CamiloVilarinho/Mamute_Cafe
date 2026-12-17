@@ -36,11 +36,11 @@ O sistema usa dois serviços gratuitos:
 1. Crie uma conta em https://supabase.com e clique em **New project**. Escolha a região **South America (São Paulo)** e anote a senha do banco.
 2. No menu lateral, abra **SQL Editor**, clique em **New query**, cole todo o conteúdo do arquivo [`supabase/schema.sql`](supabase/schema.sql) e clique em **Run**. Isso cria as tabelas, as regras de segurança, o espaço das fotos e os 5 itens de teste.
 3. Abra **Authentication > Users > Add user > Create new user**. Coloque o e-mail e a senha que a Beta vai usar no caixa e marque **Auto Confirm User**.
-4. Volte ao **SQL Editor** e rode esta linha, trocando pelo e-mail da Beta:
+4. Volte ao **SQL Editor** e rode esta linha, trocando pelo e-mail desse usuário:
    ```sql
-   insert into public.admins (email) values ('email-da-beta@exemplo.com');
+   insert into public.admins (email, user_id) select lower(email), id from auth.users where email = 'email@exemplo.com';
    ```
-5. Em **Authentication > Sign In / Providers**, desligue **Allow new users to sign up** (ninguém precisa criar conta sozinho).
+5. Em **Authentication > Sign In / Providers**: deixe **Allow new users to sign up** ligado e, em **Email**, desligue **Confirm email**. Isso permite criar os próximos usuários direto no caixa (aba **Ajustes > Usuários do caixa**). Só entra no painel quem estiver nessa lista, então contas criadas por outras pessoas não têm acesso a nada.
 
 ### 2. Ligar o site ao Supabase
 

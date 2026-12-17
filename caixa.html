@@ -120,6 +120,26 @@
         <label class="interruptor"><input type="checkbox" id="aj-aceitando"> <span>Aceitando pedidos pelo cardápio digital</span></label>
         <button class="btn" type="submit">Salvar</button>
       </form>
+      <div class="cartao" style="max-width:720px">
+        <h2>Usuários do caixa</h2>
+        <p class="dica">Pessoas que podem entrar neste painel.</p>
+        <div id="lista-usuarios"></div>
+        <form id="form-usuario" class="novo-usuario">
+          <h3>Criar novo usuário</h3>
+          <div class="duas">
+            <label class="campo"><span>E-mail</span><input type="email" id="nu-email" autocomplete="off" required></label>
+            <label class="campo"><span>Senha (mínimo 6 caracteres)</span><input type="text" id="nu-senha" minlength="6" autocomplete="off" required></label>
+          </div>
+          <button class="btn" type="submit">Criar usuário</button>
+          <p class="dica">Anote a senha e entregue à pessoa. Ela pode trocar depois em "Minha senha".</p>
+        </form>
+      </div>
+      <form id="form-senha" class="cartao" style="max-width:480px">
+        <h2>Minha senha</h2>
+        <label class="campo"><span>Nova senha</span><input type="password" id="ms-nova" minlength="6" autocomplete="new-password" required></label>
+        <label class="campo"><span>Repita a nova senha</span><input type="password" id="ms-repete" minlength="6" autocomplete="new-password" required></label>
+        <button class="btn" type="submit">Trocar senha</button>
+      </form>
       <div class="cartao" style="max-width:480px">
         <p>Conectado como <strong id="usuario-email"></strong></p>
         <button class="btn claro" id="btn-sair">Sair</button>
