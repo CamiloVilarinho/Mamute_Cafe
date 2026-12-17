@@ -82,6 +82,26 @@
 .foto-previa.foto-vazia { background-size: 55%; background-repeat: no-repeat; }
 .duas { display: grid; grid-template-columns: 1fr 1fr; gap: .8rem; align-items: end; }
 
+/* Adicionar pedido (caixa) */
+.modal.grande { max-width: 980px; }
+.pedido-caixa { display: grid; grid-template-columns: 1.2fr 1fr; gap: 1.2rem; }
+@media (max-width: 800px) { .pedido-caixa { grid-template-columns: 1fr; } }
+.busca { width: 100%; padding: .6rem .8rem; border: 1.5px solid var(--borda); border-radius: 10px; margin-bottom: .6rem; }
+.np-itens { max-height: 60vh; overflow: auto; padding-right: .3rem; }
+.np-cat { font-weight: 700; color: var(--verde); margin: .7rem 0 .3rem; font-size: .95rem; }
+.np-item { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: .4rem .5rem; border-radius: 8px; }
+.np-item:nth-child(even) { background: var(--creme); }
+.np-item small { color: var(--texto-suave); }
+.np-resumo { background: var(--creme); border-radius: 12px; padding: .9rem; align-self: start; }
+.np-resumo h3 { color: var(--verde); font-size: 1rem; }
+.np-linha { border-bottom: 1px solid var(--borda); padding: .4rem 0; }
+.np-linha-topo { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
+.np-linha input { width: 100%; margin-top: .3rem; padding: .35rem .5rem; border: 1px dashed var(--borda); border-radius: 6px; font-size: .9rem; }
+.total-np { display: flex; justify-content: space-between; font-size: 1.15rem; margin: .3rem 0 .8rem; }
+.passo { display: inline-flex; align-items: center; gap: .2rem; background: var(--verde-claro); border-radius: 999px; }
+.passo button { width: 32px; height: 32px; border-radius: 50%; border: 0; background: var(--verde); color: #fff; font-size: 1.1rem; font-weight: 700; cursor: pointer; line-height: 1; }
+.passo span { min-width: 1.5rem; text-align: center; font-weight: 700; }
+
 /* Relatório */
 .filtros { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; margin-bottom: 1rem; }
 .filtros input { padding: .4rem .5rem; border-radius: 8px; border: 1.5px solid var(--borda); }

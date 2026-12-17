@@ -333,7 +333,7 @@
         const db = ler();
         const cfgLoja = db.configuracoes;
         const nome = String(p.cliente_nome || "").trim();
-        if (!cfgLoja.aceitando_pedidos) throw erro("No momento não estamos aceitando pedidos pelo sistema.");
+        if (!cfgLoja.aceitando_pedidos && !sessionStorage.getItem("mamute_demo_login")) throw erro("No momento não estamos aceitando pedidos pelo sistema.");
         if (!nome || nome.length > 60) throw erro("Informe seu nome (até 60 letras).");
         if (!["mesa", "balcao", "viagem"].includes(p.tipo)) throw erro("Tipo de pedido inválido.");
         if (p.tipo === "mesa" && !(p.mesa >= 1 && p.mesa <= cfgLoja.num_mesas)) throw erro("Mesa inválida.");

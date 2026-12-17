@@ -257,6 +257,107 @@
     }
   });
 
+  // ---------- Adicionar pedido pelo caixa ----------
+  let np = []; // [{item_id, quantidade, observacao}]
+  const npLinha = (id) => np.find((l) => l.item_id === id);
+  function npPasso(id) {
+    const l = npLinha(id);
+    if (!l) return `<button type="button" class="btn pequeno" data-np-mais="${id}">Adicionar</button>`;
+    return `<div class="passo"><button type="button" data-np-menos="${id}" aria-label="Diminuir">−</button><span>${l.quantidade}</span><button type="button" data-np-mais="${id}" aria-label="Aumentar">+</button></div>`;
+  }
+  function npDesenharItens() {
+    const termo = $("#np-busca").value.trim().toLowerCase();
+    const disp = itens.filter((i) => i.disponivel && (!termo || i.nome.toLowerCase().includes(termo)));
+    const grupos = [...categorias, { id: null, nome: "Sem categoria" }]
+      .map((c) => ({ c, lista: disp.filter((i) => (i.categoria_id || null) === c.id || (c.id === null && !categorias.some((k) => k.id === i.categoria_id))) }))
+      .filter((g) => g.lista.length);
+    $("#np-itens").innerHTML = grupos.length ? grupos.map((g) => `
+      <div class="np-cat">${esc(g.c.nome)}</div>
+      ${g.lista.map((i) => `<div class="np-item"><div>${esc(i.nome)}<br><small>${dinheiro(i.preco)}</small></div><span data-np-passo="${i.id}">${npPasso(i.id)}</span></div>`).join("")}`).join("")
+      : `<p class="dica">Nenhum item encontrado.</p>`;
+  }
+  function npDesenharResumo() {
+    let total = 0;
+    $("#np-linhas").innerHTML = np.length ? np.map((l) => {
+      const it = itens.find((i) => i.id === l.item_id);
+      if (!it) return "";
+      total += it.preco * l.quantidade;
+      return `<div class="np-linha"><div class="np-linha-topo"><span><strong>${l.quantidade}×</strong> ${esc(it.nome)}</span><span>${dinheiro(it.preco * l.quantidade)} ${npPasso(it.id)}</span></div>
+        <input data-np-obs="${it.id}" maxlength="200" placeholder="Observação do item" value="${esc(l.observacao)}"></div>`;
+    }).join("") : `<p class="dica">Escolha os itens na lista ao lado.</p>`;
+    $("#np-total").textContent = dinheiro(total);
+    $$("[data-np-passo]").forEach((el) => { el.innerHTML = npPasso(Number(el.dataset.npPasso)); });
+  }
+  function npAlterar(id, delta) {
+    let l = npLinha(id);
+    if (!l && delta > 0) { l = { item_id: id, quantidade: 0, observacao: "" }; np.push(l); }
+    if (!l) return;
+    l.quantidade = Math.min(50, l.quantidade + delta);
+    if (l.quantidade <= 0) np = np.filter((x) => x !== l);
+    npDesenharResumo();
+  }
+  function abrirNovoPedido() {
+    np = [];
+    let opcoes = `<option value="balcao">Balcão</option><option value="viagem">Para viagem</option>`;
+    for (let i = 1; i <= config.num_mesas; i++) opcoes += `<option value="mesa-${i}">Mesa ${i}</option>`;
+    $("#np-local").innerHTML = opcoes;
+    $("#np-nome").value = "";
+    $("#np-obs").value = "";
+    $("#np-pago").checked = false;
+    $("#np-busca").value = "";
+    npDesenharItens();
+    npDesenharResumo();
+    $("#modal-pedido").hidden = false;
+    $("#np-nome").focus();
+  }
+  function fecharNovoPedido() { $("#modal-pedido").hidden = true; }
+
+  $("#btn-add-pedido").addEventListener("click", async () => {
+    try { await carregarCardapio(); } catch (_) { /* usa o que já tem */ }
+    abrirNovoPedido();
+  });
+  $("#np-busca").addEventListener("input", npDesenharItens);
+  $("#modal-pedido").addEventListener("click", (e) => {
+    const mais = e.target.closest("[data-np-mais]");
+    const menos = e.target.closest("[data-np-menos]");
+    if (mais) npAlterar(Number(mais.dataset.npMais), 1);
+    else if (menos) npAlterar(Number(menos.dataset.npMenos), -1);
+    else if (e.target.matches("[data-fechar]") || e.target.id === "modal-pedido") fecharNovoPedido();
+  });
+  $("#modal-pedido").addEventListener("input", (e) => {
+    if (!e.target.matches("[data-np-obs]")) return;
+    const l = npLinha(Number(e.target.dataset.npObs));
+    if (l) l.observacao = e.target.value;
+  });
+  $("#form-pedido-caixa").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const nome = $("#np-nome").value.trim();
+    if (!nome) { toast("Informe o nome do cliente.", "erro"); $("#np-nome").focus(); return; }
+    if (!np.length) return toast("Adicione pelo menos um item.", "erro");
+    const local = $("#np-local").value;
+    const tipo = local.startsWith("mesa-") ? "mesa" : local;
+    const mesa = tipo === "mesa" ? Number(local.slice(5)) : null;
+    const btn = $("#np-enviar");
+    btn.disabled = true;
+    btn.textContent = "Lançando…";
+    try {
+      const r = await Api.fazerPedido({
+        cliente_nome: nome, tipo, mesa, observacao: $("#np-obs").value.trim(),
+        itens: np.map((l) => ({ item_id: l.item_id, quantidade: l.quantidade, observacao: (l.observacao || "").trim() })),
+      });
+      if ($("#np-pago").checked) await Api.atualizarPedido(r.pedido_id, { pago: true });
+      fecharNovoPedido();
+      toast(`Pedido #${r.numero} lançado.`);
+      if (idsConhecidos) idsConhecidos.add(r.pedido_id); // não toca o som para o próprio pedido
+      await carregarPedidos();
+    } catch (err) {
+      toast(msgErro(err), "erro");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Lançar pedido";
+    }
+  });
+
   // ---------- Cardápio ----------
   async function carregarCardapio() {
     [categorias, itens] = await Promise.all([Api.listCategorias(), Api.listItens()]);
@@ -697,7 +798,11 @@
       location.reload();
     }
   });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#modal-item").hidden) fecharItem(); });
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    if (!$("#modal-item").hidden) fecharItem();
+    if (!$("#modal-pedido").hidden) fecharNovoPedido();
+  });
 
   iniciar();
 })();

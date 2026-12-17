@@ -197,7 +197,7 @@ declare
 begin
   select * into v_cfg from public.configuracoes where id = 1;
 
-  if not v_cfg.aceitando_pedidos then
+  if not v_cfg.aceitando_pedidos and not public.is_admin() then  -- o caixa sempre pode lançar
     raise exception 'No momento não estamos aceitando pedidos pelo sistema.';
   end if;
   if char_length(v_nome) < 1 or char_length(v_nome) > 60 then

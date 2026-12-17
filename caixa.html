@@ -42,6 +42,10 @@
 
     <!-- PEDIDOS -->
     <main class="painel" data-painel="pedidos">
+      <div class="cabecalho-secao">
+        <h2>Pedidos de hoje</h2>
+        <button class="btn marrom" id="btn-add-pedido">+ Adicionar pedido</button>
+      </div>
       <div class="colunas">
         <section class="coluna">
           <h2>Novos <span id="n-recebido"></span></h2>
@@ -147,6 +151,34 @@
       </div>
     </main>
   </section>
+
+  <!-- Modal: pedido feito no balcão pela Beta -->
+  <div class="modal-fundo" id="modal-pedido" hidden>
+    <form class="modal grande" id="form-pedido-caixa" role="dialog" aria-modal="true" aria-labelledby="titulo-pedido" novalidate>
+      <div class="modal-topo">
+        <h2 id="titulo-pedido">Adicionar pedido</h2>
+        <button class="fechar" type="button" data-fechar aria-label="Fechar">×</button>
+      </div>
+      <div class="pedido-caixa">
+        <section>
+          <input class="busca" id="np-busca" type="search" placeholder="Buscar item…" autocomplete="off">
+          <div class="np-itens" id="np-itens"></div>
+        </section>
+        <section class="np-resumo">
+          <div class="duas">
+            <label class="campo"><span>Onde *</span><select id="np-local"></select></label>
+            <label class="campo"><span>Nome do cliente *</span><input id="np-nome" maxlength="60" autocomplete="off"></label>
+          </div>
+          <h3>Itens do pedido</h3>
+          <div id="np-linhas"></div>
+          <label class="campo"><span>Observação geral</span><textarea id="np-obs" maxlength="300"></textarea></label>
+          <label class="interruptor"><input type="checkbox" id="np-pago"> <span>Já foi pago</span></label>
+          <div class="total-np"><span>Total</span><strong id="np-total">R$ 0,00</strong></div>
+          <button class="btn bloco" type="submit" id="np-enviar">Lançar pedido</button>
+        </section>
+      </div>
+    </form>
+  </div>
 
   <!-- Modal do item -->
   <div class="modal-fundo" id="modal-item" hidden>
