@@ -30,12 +30,15 @@
   let itens = [];
   let carrinho = carregarCarrinho(); // [{item_id, quantidade, observacao}]
   let acompanhamento = null;
+  let edicao = null; // { token, numero, nome, guardado } enquanto o cliente altera um pedido já enviado
+  let pedidoAberto = null; // { token, nome } do pedido mostrado no acompanhamento
 
   // ---------- Carrinho ----------
   function carregarCarrinho() {
     try { return JSON.parse(localStorage.getItem(CHAVE_CARRINHO)) || []; } catch (_) { return []; }
   }
   function salvarCarrinho() {
+    if (edicao) return; // alteração de pedido não mexe no carrinho guardado
     localStorage.setItem(CHAVE_CARRINHO, JSON.stringify(carrinho));
   }
   const itemPorId = (id) => itens.find((i) => i.id === id);
@@ -52,13 +55,19 @@
     atualizarTudo();
   }
 
+  // linha que já estava no pedido mantém o preço de quando foi pedida
+  function precoDa(l) {
+    if (l.preco_unit != null) return Number(l.preco_unit);
+    const it = itemPorId(l.item_id);
+    return it ? Number(it.preco) : null;
+  }
   function totais() {
     let qtd = 0, total = 0;
     for (const l of carrinho) {
-      const it = itemPorId(l.item_id);
-      if (!it) continue;
+      const preco = precoDa(l);
+      if (preco == null) continue;
       qtd += l.quantidade;
-      total += it.preco * l.quantidade;
+      total += preco * l.quantidade;
     }
     return { qtd, total };
   }
@@ -134,17 +143,18 @@
     }
     el.innerHTML = carrinho.map((l) => {
       const it = itemPorId(l.item_id);
-      if (!it) return "";
+      const preco = precoDa(l);
+      if (preco == null) return "";
       return `
         <div class="linha-carrinho">
           <div class="linha-topo">
             <div>
-              <div class="linha-nome">${esc(it.nome)}</div>
-              <div class="linha-preco">${dinheiro(it.preco)} cada · ${dinheiro(it.preco * l.quantidade)}</div>
+              <div class="linha-nome">${esc(l.nome || it.nome)}</div>
+              <div class="linha-preco">${dinheiro(preco)} cada · ${dinheiro(preco * l.quantidade)}</div>
             </div>
-            ${passoHtml(it.id)}
+            ${passoHtml(l.item_id)}
           </div>
-          <input class="linha-obs" data-obs="${it.id}" maxlength="200"
+          <input class="linha-obs" data-obs="${l.item_id}" maxlength="200"
                  placeholder="Observação (ex.: sem açúcar)" value="${esc(l.observacao)}">
         </div>`;
     }).join("");
@@ -185,6 +195,7 @@
 
   async function enviarPedido(ev) {
     ev.preventDefault();
+    if (edicao) return salvarAlteracao();
     const nome = $("#cliente-nome").value.trim();
     if (!nome) {
       toast("Por favor, informe seu nome.", "erro");
@@ -246,9 +257,91 @@
     $("#conf-cancelado").hidden = info.status !== "cancelado";
     $("#titulo-confirmacao").textContent = info.status === "recebido" ? "Pedido enviado!" : "Seu pedido";
     $("#conf-texto").textContent = (nome ? `${nome}, ` : "") + (FRASES[info.status] || "");
+    // até quando o cliente pode alterar é definido no caixa (Ajustes)
+    const ate = config.cliente_edita_ate || "recebido";
+    const podeAlterar = ate === "pronto" ? ["recebido", "preparo", "pronto"].includes(info.status) : ate === "recebido" && info.status === "recebido";
+    $("#btn-alterar").hidden = compartilhado || !podeAlterar;
+  }
+
+  // ---------- Alterar pedido já enviado ----------
+  async function iniciarAlteracao() {
+    if (!pedidoAberto) return;
+    const btn = $("#btn-alterar");
+    btn.disabled = true;
+    try {
+      const d = await Api.detalhesPedido(pedidoAberto.token);
+      if (!d) return toast("Não foi possível abrir o pedido. Fale com nossa equipe no caixa.", "erro");
+      if (!d.pode_alterar) return toast("Este pedido não pode mais ser alterado por aqui. Fale com nossa equipe no caixa.", "erro");
+      const linhas = [];
+      for (const l of d.itens) {
+        const chave = l.item_id || -l.pedido_item_id;
+        const ja = linhas.find((x) => x.item_id === chave);
+        if (ja) { ja.quantidade += l.quantidade; continue; }
+        linhas.push({ item_id: chave, pedido_item_id: l.pedido_item_id, preco_unit: Number(l.preco_unit), nome: l.nome, quantidade: l.quantidade, observacao: l.observacao || "" });
+      }
+      edicao = { token: pedidoAberto.token, numero: d.numero, nome: pedidoAberto.nome, guardado: carrinho };
+      carrinho = linhas;
+      $("#obs-geral").value = d.observacao || "";
+      fecharModal($("#modal-confirmacao"));
+      mostrarModoEdicao();
+      atualizarTudo();
+      desenharCarrinho();
+      abrirModal($("#modal-carrinho"));
+    } catch (e) {
+      toast(msgErro(e), "erro");
+    } finally {
+      btn.disabled = false;
+    }
+  }
+  function mostrarModoEdicao() {
+    $("#faixa-editando").hidden = !edicao;
+    if (edicao) $("#texto-editando").textContent = `Alterando o pedido nº ${edicao.numero}. Adicione ou tire itens e toque em "Salvar alterações".`;
+    $("#titulo-carrinho").textContent = edicao ? `Alterar pedido nº ${edicao.numero}` : "Seu pedido";
+    $("#btn-enviar").textContent = edicao ? "Salvar alterações" : "Enviar pedido";
+    $("#campo-nome").hidden = !!edicao;
+    if (edicao) $(".onde").hidden = true; else prepararFormulario();
+    $("#btn-enviar").disabled = !edicao && !config.aceitando_pedidos;
+  }
+  function sairDaAlteracao() {
+    if (!edicao) return;
+    carrinho = edicao.guardado;
+    edicao = null;
+    $("#obs-geral").value = "";
+    mostrarModoEdicao();
+    atualizarTudo();
+  }
+  async function salvarAlteracao() {
+    if (!carrinho.length) {
+      toast("O pedido precisa ter pelo menos um item. Para desistir de tudo, fale com nossa equipe no caixa.", "erro");
+      return;
+    }
+    const btn = $("#btn-enviar");
+    btn.disabled = true;
+    btn.textContent = "Salvando…";
+    const { token, nome } = edicao;
+    try {
+      await Api.alterarPedidoCliente(token,
+        carrinho.map((l) => ({
+          pedido_item_id: l.pedido_item_id || null, item_id: l.item_id > 0 ? l.item_id : null,
+          quantidade: l.quantidade, observacao: (l.observacao || "").trim(),
+        })),
+        $("#obs-geral").value.trim());
+      fecharModal($("#modal-carrinho"));
+      sairDaAlteracao();
+      toast("Pedido alterado!");
+      abrirAcompanhamento(token, null, nome);
+    } catch (e) {
+      toast(msgErro(e), "erro");
+      if (/disponível|esgotado/.test(e.message || "")) carregarCardapio();
+    } finally {
+      btn.disabled = false;
+      btn.textContent = edicao ? "Salvar alterações" : "Enviar pedido";
+    }
   }
 
   function abrirAcompanhamento(token, info, nome) {
+    pedidoAberto = { token, nome };
+    $("#btn-alterar").hidden = true;
     abrirModal($("#modal-confirmacao"));
     if (info) mostrarStatus(info, nome);
     clearInterval(acompanhamento);
@@ -326,6 +419,8 @@
   });
   $$("input[name=tipo]").forEach((r) => r.addEventListener("change", atualizarSelectMesa));
   $("#form-pedido").addEventListener("submit", enviarPedido);
+  $("#btn-alterar").addEventListener("click", iniciarAlteracao);
+  $("#btn-sair-edicao").addEventListener("click", sairDaAlteracao);
   $("#btn-novo-pedido").addEventListener("click", () => {
     fecharModal($("#modal-confirmacao"));
     $("#btn-novo-pedido").textContent = "Fazer outro pedido";
@@ -355,14 +450,15 @@
   async function carregarCardapio() {
     [config, categorias, itens] = await Promise.all([Api.getConfig(), Api.listCategorias(), Api.listItens()]);
     // remove do carrinho o que não existe mais ou esgotou
-    carrinho = carrinho.filter((l) => { const it = itemPorId(l.item_id); return it && it.disponivel; });
+    // (na alteração, o que já estava no pedido continua, mesmo esgotado)
+    carrinho = carrinho.filter((l) => { const it = itemPorId(l.item_id); return l.pedido_item_id || (it && it.disponivel); });
     salvarCarrinho();
     $("#nome-loja").textContent = config.nome_loja;
     document.title = `${config.nome_loja} - Cardápio`;
     $("#faixa-fechado").hidden = !!config.aceitando_pedidos;
-    $("#btn-enviar").disabled = !config.aceitando_pedidos;
+    $("#btn-enviar").disabled = !edicao && !config.aceitando_pedidos;
     desenharCardapio();
-    prepararFormulario();
+    if (!edicao) prepararFormulario();
     atualizarBarra();
   }
 

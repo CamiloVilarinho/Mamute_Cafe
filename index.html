@@ -21,6 +21,10 @@
   <div id="faixa-acompanhar" class="faixa" hidden>
     <button class="faixa-btn" id="btn-acompanhar"></button>
   </div>
+  <div id="faixa-editando" class="faixa editando" hidden>
+    <span id="texto-editando"></span>
+    <button class="faixa-btn" id="btn-sair-edicao">Cancelar alteração</button>
+  </div>
   <div id="faixa-fechado" class="faixa fechado" hidden>
     No momento não estamos recebendo pedidos por aqui. Fale com nossa equipe no caixa.
   </div>
@@ -51,7 +55,7 @@
       <div class="total-linha"><span>Total</span><strong id="total-modal">R$ 0,00</strong></div>
 
       <form id="form-pedido" novalidate>
-        <label class="campo">
+        <label class="campo" id="campo-nome">
           <span>Seu nome *</span>
           <input id="cliente-nome" maxlength="60" autocomplete="given-name" placeholder="Como podemos te chamar?" required>
         </label>
@@ -89,6 +93,7 @@
       </ol>
       <p class="cancelado" id="conf-cancelado" hidden>Este pedido foi cancelado. Fale com nossa equipe no caixa.</p>
       <p class="pagamento">Total: <strong id="conf-total"></strong> · pagamento no caixa ou na mesa.</p>
+      <button class="btn bloco claro" id="btn-alterar" hidden>Alterar meu pedido</button>
       <button class="btn bloco" id="btn-novo-pedido">Fazer outro pedido</button>
     </div>
   </div>
