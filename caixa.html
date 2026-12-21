@@ -172,9 +172,71 @@
           <h3>Itens do pedido</h3>
           <div id="np-linhas"></div>
           <label class="campo"><span>Observação geral</span><textarea id="np-obs" maxlength="300"></textarea></label>
-          <label class="interruptor"><input type="checkbox" id="np-pago"> <span>Já foi pago</span></label>
+          <label class="interruptor"><input type="checkbox" id="np-pago"> <span>Registrar o pagamento agora</span></label>
           <div class="total-np"><span>Total</span><strong id="np-total">R$ 0,00</strong></div>
           <button class="btn bloco" type="submit" id="np-enviar">Lançar pedido</button>
+        </section>
+      </div>
+    </form>
+  </div>
+
+  <!-- Modal: pagamento (conta de um ou mais pedidos) -->
+  <div class="modal-fundo" id="modal-pagar" hidden>
+    <form class="modal grande" id="form-pagar" role="dialog" aria-modal="true" aria-labelledby="titulo-pagar" novalidate>
+      <div class="modal-topo">
+        <h2 id="titulo-pagar">Pagamento</h2>
+        <button class="fechar" type="button" data-fechar aria-label="Fechar">×</button>
+      </div>
+      <div class="pagar-grade">
+        <section>
+          <h3>Pedidos nesta conta</h3>
+          <div id="pg-pedidos"></div>
+          <div id="pg-resumo" class="pg-resumo"></div>
+          <h3>Pagamentos registrados</h3>
+          <div id="pg-historico"></div>
+        </section>
+        <section class="pg-novo">
+          <div id="pg-aviso"></div>
+          <div id="pg-form">
+            <h3>Novo pagamento</h3>
+            <div class="segmento" role="radiogroup" aria-label="Quanto esta pessoa vai pagar">
+              <button type="button" data-pg-modo="tudo" role="radio">Tudo que falta</button>
+              <button type="button" data-pg-modo="valor" role="radio">Por valor</button>
+              <button type="button" data-pg-modo="itens" role="radio">Por itens</button>
+            </div>
+            <div id="pg-modo-valor" hidden>
+              <label class="campo"><span>Valor que esta pessoa vai pagar (R$)</span><input id="pg-valor" inputmode="decimal" placeholder="0,00" autocomplete="off"></label>
+              <div class="pg-atalhos">
+                <span class="dica">Dividir o que falta:</span>
+                <button type="button" class="btn pequeno claro" data-pg-dividir="2">em 2</button>
+                <button type="button" class="btn pequeno claro" data-pg-dividir="3">em 3</button>
+                <button type="button" class="btn pequeno claro" data-pg-dividir="4">em 4</button>
+              </div>
+            </div>
+            <div id="pg-modo-itens" hidden>
+              <p class="dica">Escolha os itens que esta pessoa vai pagar.</p>
+              <div id="pg-itens"></div>
+            </div>
+            <div class="total-np pg-apagar"><span>A pagar</span><strong id="pg-apagar">R$ 0,00</strong></div>
+            <label class="campo"><span>Quem está pagando (opcional)</span><input id="pg-pagante" maxlength="60" autocomplete="off" placeholder="Ex.: Ana"></label>
+
+            <div class="campo"><span id="pg-rotulo-forma1">Forma de pagamento</span>
+              <div class="chips" id="pg-forma1" role="radiogroup" aria-labelledby="pg-rotulo-forma1"></div>
+            </div>
+            <label class="interruptor"><input type="checkbox" id="pg-duas"> <span>Pagar com 2 formas</span></label>
+            <div id="pg-bloco-duas" hidden>
+              <label class="campo"><span id="pg-rotulo-valor1">Valor na 1ª forma (R$)</span><input id="pg-valor1" inputmode="decimal" placeholder="0,00" autocomplete="off"></label>
+              <div class="campo"><span id="pg-rotulo-forma2">2ª forma de pagamento</span>
+                <div class="chips" id="pg-forma2" role="radiogroup" aria-labelledby="pg-rotulo-forma2"></div>
+              </div>
+              <p class="pg-restante">Restante na 2ª forma: <strong id="pg-valor2">R$ 0,00</strong></p>
+            </div>
+            <div id="pg-bloco-dinheiro" class="pg-dinheiro" hidden>
+              <label class="campo"><span id="pg-rotulo-recebido">Dinheiro recebido (R$)</span><input id="pg-recebido" inputmode="decimal" placeholder="0,00" autocomplete="off"></label>
+              <p class="pg-troco" id="pg-troco"></p>
+            </div>
+            <button class="btn bloco" type="submit" id="pg-registrar">Registrar pagamento</button>
+          </div>
         </section>
       </div>
     </form>

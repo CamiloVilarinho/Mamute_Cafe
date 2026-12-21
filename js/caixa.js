@@ -148,6 +148,7 @@
       toast(novos.length === 1 ? "Novo pedido chegou!" : `${novos.length} novos pedidos!`);
     }
     desenharPedidos(new Set(novos));
+    if (pg) pgRedesenhar();
   }
 
   const PROXIMO = {
@@ -155,6 +156,60 @@
     preparo: { status: "pronto", texto: "Pronto" },
     pronto: { status: "entregue", texto: "Entregue" },
   };
+  // para corrigir quando a Beta avança o pedido errado
+  const ANTERIOR = {
+    preparo: { status: "recebido", nome: "Novos" },
+    pronto: { status: "preparo", nome: "Em preparo" },
+  };
+  const NOME_ETAPA = { recebido: "Novos", preparo: "Em preparo", pronto: "Prontos" };
+
+  // ---------- Pagamentos (cálculos) ----------
+  const FORMAS = [
+    { id: "pix", nome: "Pix", curto: "Pix" },
+    { id: "debito", nome: "Débito", curto: "Débito" },
+    { id: "credito", nome: "Crédito", curto: "Crédito" },
+    { id: "dinheiro", nome: "Dinheiro", curto: "Dinheiro" },
+    { id: "vr", nome: "Vale-Refeição", curto: "VR" },
+    { id: "va", nome: "Vale-Alimentação", curto: "VA" },
+  ];
+  const forma = (id) => FORMAS.find((f) => f.id === id) || { id, nome: id, curto: id };
+  const r2 = (v) => Math.round(Number(v) * 100) / 100;
+  // aceita "12,50", "12.50", "R$ 1.234,50"
+  function lerValor(txt) {
+    const t = String(txt || "").replace(/\s|R\$/g, "");
+    if (!t) return NaN;
+    const n = Number(t.includes(",") ? t.replace(/\./g, "").replace(",", ".") : t);
+    return Number.isFinite(n) ? r2(n) : NaN;
+  }
+  const valorInput = (v) => Number(v).toFixed(2).replace(".", ",");
+
+  // pagamentos de um pedido: [{id, pagante, valor, modo, criado_em, pagamento_formas, pagamento_itens, parte}]
+  function pagamentosDe(p) {
+    return (p.pagamento_pedidos || []).filter((x) => x.pagamentos)
+      .map((x) => ({ ...x.pagamentos, parte: Number(x.valor) }))
+      .sort((a, b) => String(a.criado_em).localeCompare(String(b.criado_em)));
+  }
+  const valorPago = (p) => r2(pagamentosDe(p).reduce((s, g) => s + g.parte, 0));
+  // pedido marcado como pago antes de existir o registro das formas
+  const pagoSemForma = (p) => p.pago && valorPago(p) < Number(p.total) - 0.005;
+  const faltaPagar = (p) => (p.pago ? 0 : r2(Math.max(0, Number(p.total) - valorPago(p))));
+  // quanto do pedido foi pago em cada forma (pagamentos de vários pedidos são repartidos)
+  function porFormaDoPedido(p) {
+    const m = new Map();
+    for (const g of pagamentosDe(p)) {
+      const fr = Number(g.valor) ? g.parte / Number(g.valor) : 0;
+      for (const f of g.pagamento_formas || []) m.set(f.forma, (m.get(f.forma) || 0) + Number(f.valor) * fr);
+    }
+    return m;
+  }
+  function formasTexto(p) {
+    return [...porFormaDoPedido(p).keys()].map((f) => forma(f).curto).join(" + ");
+  }
+  function qtdPagaDoItem(p, itemId) {
+    let q = 0;
+    for (const g of pagamentosDe(p)) for (const x of g.pagamento_itens || []) if (x.pedido_item_id === itemId) q += x.quantidade;
+    return q;
+  }
 
   function textoLocal(p) {
     if (p.tipo === "mesa") return "Mesa " + p.mesa;
@@ -165,7 +220,18 @@
     return `<span class="pedido-local ${p.tipo === "mesa" ? "" : p.tipo}">${textoLocal(p)}</span>`;
   }
   function pagoHtml(p) {
-    return `<button class="pago-btn ${p.pago ? "sim" : "nao"}" data-pago="${p.id}" title="Clique para alterar">${p.pago ? "✓ Pago" : "Não pago"}</button>`;
+    if (p.status === "cancelado") return "";
+    const pago = valorPago(p);
+    let cls = "nao", txt = "Pagar";
+    if (p.pago) {
+      cls = "sim";
+      const f = formasTexto(p);
+      txt = "✓ Pago" + (f ? " · " + esc(f) : "");
+    } else if (pago > 0) {
+      cls = "parcial";
+      txt = "Falta " + dinheiro(faltaPagar(p));
+    }
+    return `<button class="pago-btn ${cls}" data-pagar="${p.id}" title="Registrar ou ver pagamento">${txt}</button>`;
   }
 
   function cartaoPedido(p, destacar) {
@@ -173,6 +239,7 @@
     const itensHtml = (p.pedido_itens || []).map((l) =>
       `<li><span class="q">${l.quantidade}×</span>${esc(l.nome)}${l.observacao ? `<span class="obs">${esc(l.observacao)}</span>` : ""}</li>`).join("");
     const prox = PROXIMO[p.status];
+    const ant = ANTERIOR[p.status];
     return `
       <article class="pedido${destacar ? " novo" : ""}">
         <div class="pedido-topo">
@@ -189,7 +256,10 @@
         </div>
         <div class="pedido-rodape">
           <button class="btn pequeno claro" data-cancelar="${p.id}">Cancelar</button>
-          ${prox ? `<button class="btn pequeno" data-status="${p.id}" data-para="${prox.status}">${prox.texto} →</button>` : ""}
+          <span class="pedido-botoes">
+            ${ant ? `<button class="btn pequeno claro" data-status="${p.id}" data-para="${ant.status}" title="Voltar para ${ant.nome}" aria-label="Voltar para ${ant.nome}">← Voltar</button>` : ""}
+            ${prox ? `<button class="btn pequeno" data-status="${p.id}" data-para="${prox.status}">${prox.texto} →</button>` : ""}
+          </span>
         </div>
       </article>`;
   }
@@ -242,16 +312,22 @@
 
   document.addEventListener("click", (e) => {
     const st = e.target.closest("[data-status]");
-    const pago = e.target.closest("[data-pago]");
+    const pago = e.target.closest("[data-pagar]");
     const canc = e.target.closest("[data-cancelar]");
     const reab = e.target.closest("[data-reabrir]");
-    if (st) mudarPedido(Number(st.dataset.status), { status: st.dataset.para });
-    else if (pago) {
-      const p = pedidosHoje.find((x) => x.id === Number(pago.dataset.pago));
-      if (p) mudarPedido(p.id, { pago: !p.pago });
+    if (st) {
+      const id = Number(st.dataset.status);
+      const p = pedidosHoje.find((x) => x.id === id);
+      const voltando = p && ANTERIOR[p.status] && ANTERIOR[p.status].status === st.dataset.para;
+      mudarPedido(id, { status: st.dataset.para });
+      if (voltando) toast(`Pedido #${p.numero} voltou para ${NOME_ETAPA[st.dataset.para]}.`);
+    } else if (pago) {
+      abrirPagamento(Number(pago.dataset.pagar));
     } else if (canc) {
       const p = pedidosHoje.find((x) => x.id === Number(canc.dataset.cancelar));
-      if (p && confirm(`Cancelar o pedido #${p.numero} de ${p.cliente_nome}?`)) mudarPedido(p.id, { status: "cancelado" });
+      if (p && pagamentosDe(p).length) {
+        toast(`O pedido #${p.numero} tem pagamento registrado. Estorne o pagamento antes de cancelar.`, "erro");
+      } else if (p && confirm(`Cancelar o pedido #${p.numero} de ${p.cliente_nome}?`)) mudarPedido(p.id, { status: "cancelado" });
     } else if (reab) {
       mudarPedido(Number(reab.dataset.reabrir), { status: "pronto" });
     }
@@ -345,17 +421,339 @@
         cliente_nome: nome, tipo, mesa, observacao: $("#np-obs").value.trim(),
         itens: np.map((l) => ({ item_id: l.item_id, quantidade: l.quantidade, observacao: (l.observacao || "").trim() })),
       });
-      if ($("#np-pago").checked) await Api.atualizarPedido(r.pedido_id, { pago: true });
+      const pagarAgora = $("#np-pago").checked;
       fecharNovoPedido();
       toast(`Pedido #${r.numero} lançado.`);
       if (idsConhecidos) idsConhecidos.add(r.pedido_id); // não toca o som para o próprio pedido
       await carregarPedidos();
+      if (pagarAgora) abrirPagamento(r.pedido_id);
     } catch (err) {
       toast(msgErro(err), "erro");
     } finally {
       btn.disabled = false;
       btn.textContent = "Lançar pedido";
     }
+  });
+
+  // ---------- Pagamento (conta de um ou mais pedidos) ----------
+  // pg = { base, ids:Set, verTodos, modo:'tudo'|'valor'|'itens', itens:Map(pedido_item_id -> qtd), forma1, forma2 }
+  let pg = null;
+  const normal = (t) => String(t || "").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const pedidoPorId = (id) => pedidosHoje.find((x) => x.id === id);
+  const pgPedidos = () => [...pg.ids].map(pedidoPorId).filter(Boolean)
+    .sort((a, b) => String(a.criado_em).localeCompare(String(b.criado_em)));
+  const pgFalta = () => r2(pgPedidos().reduce((s, p) => s + faltaPagar(p), 0));
+  // mesmo cliente ou mesma mesa (ex.: pediu mais coisas depois)
+  function pgParecido(p, base) {
+    if (base.tipo === "mesa" && p.tipo === "mesa" && p.mesa === base.mesa) return true;
+    return normal(p.cliente_nome) === normal(base.cliente_nome);
+  }
+
+  function abrirPagamento(id) {
+    const p = pedidoPorId(id);
+    if (!p) return toast("Pedido não encontrado. Atualize a tela.", "erro");
+    pg = { base: p.id, ids: new Set([p.id]), verTodos: false, modo: "tudo", itens: new Map(), forma1: null, forma2: null };
+    $("#pg-valor").value = "";
+    $("#pg-pagante").value = "";
+    $("#pg-duas").checked = false;
+    $("#pg-valor1").value = "";
+    $("#pg-recebido").value = "";
+    $("#modal-pagar").hidden = false;
+    pgRedesenhar();
+    $("#modal-pagar .fechar").focus();
+  }
+  function fecharPagamento() {
+    $("#modal-pagar").hidden = true;
+    pg = null;
+  }
+  function pgLimparForm() {
+    pg.modo = "tudo";
+    pg.itens = new Map();
+    pg.forma1 = pg.forma2 = null;
+    $("#pg-valor").value = "";
+    $("#pg-pagante").value = "";
+    $("#pg-duas").checked = false;
+    $("#pg-valor1").value = "";
+    $("#pg-recebido").value = "";
+  }
+
+  function pgRedesenhar() {
+    if (!pg) return;
+    const base = pedidoPorId(pg.base);
+    if (!base) { fecharPagamento(); return; }
+    // tira da conta pedidos que sumiram ou foram cancelados
+    for (const id of [...pg.ids]) {
+      const p = pedidoPorId(id);
+      if (!p || (p.status === "cancelado" && id !== pg.base)) pg.ids.delete(id);
+    }
+    const lista = pgPedidos();
+    $("#titulo-pagar").textContent = lista.length > 1
+      ? `Conta de ${lista.length} pedidos`
+      : `Pagamento do pedido #${base.numero}`;
+
+    // pedidos que podem entrar na conta
+    const abertos = pedidosHoje.filter((p) => p.status !== "cancelado" && !pg.ids.has(p.id) && faltaPagar(p) > 0);
+    const sugeridos = abertos.filter((p) => pgParecido(p, base));
+    const outros = abertos.filter((p) => !pgParecido(p, base));
+    const linhaPedido = (p, marcado) => `
+      <label class="pg-pedido">
+        <input type="checkbox" data-pg-pedido="${p.id}" ${marcado ? "checked" : ""} ${p.id === pg.base ? "disabled" : ""}>
+        <span><strong>#${p.numero}</strong> · ${esc(p.cliente_nome)} · ${textoLocal(p)}
+          <span class="dica">${hora(p.criado_em)} · ${(p.pedido_itens || []).map((l) => `${l.quantidade}× ${esc(l.nome)}`).join(", ")}</span></span>
+        <span class="pg-falta">${dinheiro(p.total)}${faltaPagar(p) > 0 && faltaPagar(p) < Number(p.total) ? `<span class="dica">falta ${dinheiro(faltaPagar(p))}</span>` : ""}${p.pago ? `<span class="dica">pago</span>` : ""}</span>
+      </label>`;
+    let html = lista.map((p) => linhaPedido(p, true)).join("");
+    if (sugeridos.length) {
+      html += `<p class="dica" style="margin:.6rem 0 .3rem">Outros pedidos em aberto ${base.tipo === "mesa" ? `da Mesa ${base.mesa} ou ` : ""}de ${esc(base.cliente_nome)}. Marque para pagar junto:</p>`;
+      html += sugeridos.map((p) => linhaPedido(p, false)).join("");
+    }
+    if (outros.length) {
+      html += pg.verTodos
+        ? `<p class="dica" style="margin:.6rem 0 .3rem">Outros pedidos em aberto hoje:</p>` + outros.map((p) => linhaPedido(p, false)).join("")
+        : `<button type="button" class="pg-outros" data-pg-ver-todos>Juntar com outro pedido em aberto (${outros.length})</button>`;
+    }
+    $("#pg-pedidos").innerHTML = html;
+
+    // resumo
+    const total = r2(lista.reduce((s, p) => s + Number(p.total), 0));
+    const falta = pgFalta();
+    const pagoTot = r2(total - falta);
+    $("#pg-resumo").innerHTML = `
+      <div><span>Total</span><strong>${dinheiro(total)}</strong></div>
+      <div><span>Já pago</span><strong>${dinheiro(pagoTot)}</strong></div>
+      <div class="${falta > 0 ? "falta" : "quitado"}"><span>Falta pagar</span><strong>${dinheiro(falta)}</strong></div>`;
+
+    // histórico (um pagamento pode cobrir vários pedidos: mostra uma vez só)
+    const vistos = new Map();
+    for (const p of lista) for (const g of pagamentosDe(p)) if (!vistos.has(g.id)) vistos.set(g.id, g);
+    const nomesItens = new Map();
+    for (const p of lista) for (const l of p.pedido_itens || []) nomesItens.set(l.id, l.nome);
+    const hist = [...vistos.values()].sort((a, b) => String(a.criado_em).localeCompare(String(b.criado_em)));
+    const semForma = lista.filter(pagoSemForma);
+    $("#pg-historico").innerHTML = (hist.length ? hist.map((g) => {
+      const formas = (g.pagamento_formas || []).map((f) => `${forma(f.forma).nome} ${dinheiro(f.valor)}` +
+        (f.forma === "dinheiro" && Number(f.troco) > 0 ? ` (recebido ${dinheiro(f.recebido)}, troco ${dinheiro(f.troco)})` : "")).join(" + ");
+      const its = (g.pagamento_itens || []).map((x) => `${x.quantidade}× ${esc(nomesItens.get(x.pedido_item_id) || "item")}`).join(", ");
+      return `<div class="pg-hist"><span>${hora(g.criado_em)} · <strong>${g.pagante ? esc(g.pagante) : "Cliente"}</strong> pagou <strong>${dinheiro(g.valor)}</strong>
+          <br><span class="dica">${esc(formas)}${its ? ` · itens: ${its}` : ""}</span></span>
+        <button type="button" class="btn pequeno claro" data-pg-estornar="${g.id}">Estornar</button></div>`;
+    }).join("") : (semForma.length ? "" : `<p class="dica">Nenhum pagamento ainda.</p>`)) +
+      semForma.map((p) => `<div class="pg-hist"><span>Pedido #${p.numero} marcado como pago (forma não registrada)</span>
+        <button type="button" class="btn pequeno claro" data-pg-desmarcar="${p.id}">Desmarcar</button></div>`).join("");
+
+    // área do novo pagamento
+    const semBanco = Api.pagamentosNoBanco === false;
+    $("#pg-form").hidden = semBanco || falta <= 0;
+    $("#pg-aviso").innerHTML = semBanco
+      ? `<div class="pg-alerta">Para registrar as formas de pagamento, rode de novo o arquivo <strong>supabase/schema.sql</strong> no SQL Editor do Supabase.
+          ${!base.pago ? `<br><br><button type="button" class="btn pequeno" data-pg-marcar="${base.id}">Marcar como pago sem a forma</button>` : ""}</div>`
+      : falta <= 0 ? `<div class="pg-quitado">✓ Conta paga</div><button type="button" class="btn bloco claro" data-fechar>Fechar</button>` : "";
+
+    // garante que os itens escolhidos ainda existem e não foram pagos por outra pessoa
+    for (const [itemId, q] of [...pg.itens]) {
+      const rest = pgItensDisponiveis().find((x) => x.l.id === itemId);
+      if (!rest) pg.itens.delete(itemId);
+      else if (q > rest.resta) pg.itens.set(itemId, rest.resta);
+    }
+    pgDesenharModo();
+  }
+
+  function pgItensDisponiveis() {
+    const r = [];
+    for (const p of pgPedidos()) {
+      if (p.pago) continue;
+      for (const l of p.pedido_itens || []) {
+        const resta = l.quantidade - qtdPagaDoItem(p, l.id);
+        if (resta > 0) r.push({ p, l, resta });
+      }
+    }
+    return r;
+  }
+
+  function pgDesenharModo() {
+    $$("[data-pg-modo]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.pgModo === pg.modo)));
+    $("#pg-modo-valor").hidden = pg.modo !== "valor";
+    $("#pg-modo-itens").hidden = pg.modo !== "itens";
+    if (pg.modo === "itens") {
+      const disp = pgItensDisponiveis();
+      const varios = pg.ids.size > 1;
+      $("#pg-itens").innerHTML = disp.length ? disp.map(({ p, l, resta }) => {
+        const q = pg.itens.get(l.id) || 0;
+        return `<div class="pg-item"><span>${esc(l.nome)} · ${dinheiro(l.preco_unit)}
+            <small>${varios ? `Pedido #${p.numero} · ` : ""}${resta < l.quantidade ? `${resta} de ${l.quantidade} ainda não pagos` : `${l.quantidade} no pedido`}</small></span>
+          <div class="passo"><button type="button" data-pg-item-menos="${l.id}" aria-label="Diminuir">−</button><span>${q}</span><button type="button" data-pg-item-mais="${l.id}" data-max="${resta}" aria-label="Aumentar">+</button></div></div>`;
+      }).join("") : `<p class="dica">Todos os itens já foram pagos por item. Use "Por valor" para o restante.</p>`;
+    }
+    pgAtualizarValores();
+  }
+
+  // valor a pagar conforme o modo escolhido
+  function pgAPagar() {
+    if (pg.modo === "tudo") return pgFalta();
+    if (pg.modo === "valor") { const v = lerValor($("#pg-valor").value); return Number.isFinite(v) ? v : 0; }
+    let s = 0;
+    for (const { l } of pgItensDisponiveis()) s += (pg.itens.get(l.id) || 0) * Number(l.preco_unit);
+    return r2(s);
+  }
+
+  // monta as formas e diz o que falta preencher
+  function pgCalcular() {
+    const aPagar = pgAPagar();
+    const duas = $("#pg-duas").checked;
+    const res = { aPagar, formas: [], erro: "", troco: 0, parteDinheiro: 0 };
+    if (!(aPagar > 0)) { res.erro = pg.modo === "itens" ? "Escolha os itens." : "Informe o valor."; return res; }
+    if (aPagar > pgFalta() + 0.005) { res.erro = `O valor passa do que falta pagar (${dinheiro(pgFalta())}).`; return res; }
+    if (!pg.forma1) { res.erro = "Escolha a forma de pagamento."; return res; }
+    if (duas) {
+      if (!pg.forma2) { res.erro = "Escolha a 2ª forma de pagamento."; return res; }
+      const v1 = lerValor($("#pg-valor1").value);
+      if (!(v1 > 0) || v1 >= aPagar) { res.erro = `Digite quanto vai na 1ª forma (menos que ${dinheiro(aPagar)}).`; return res; }
+      res.formas = [{ forma: pg.forma1, valor: v1 }, { forma: pg.forma2, valor: r2(aPagar - v1) }];
+    } else {
+      res.formas = [{ forma: pg.forma1, valor: aPagar }];
+    }
+    const din = res.formas.find((f) => f.forma === "dinheiro");
+    if (din) {
+      res.parteDinheiro = din.valor;
+      const rec = $("#pg-recebido").value.trim() ? lerValor($("#pg-recebido").value) : null;
+      if (rec != null) {
+        if (!Number.isFinite(rec) || rec < din.valor) { res.erro = `O dinheiro recebido é menor que ${dinheiro(din.valor)}.`; return res; }
+        din.recebido = rec;
+        res.troco = r2(rec - din.valor);
+      }
+    }
+    return res;
+  }
+
+  function pgAtualizarValores() {
+    const duas = $("#pg-duas").checked;
+    if (!duas) pg.forma2 = null;
+    if (pg.forma2 === pg.forma1) pg.forma2 = null;
+    const chips = (sel, escolhida, bloqueada) => FORMAS.map((f) =>
+      `<button type="button" role="radio" data-forma="${f.id}" aria-checked="${f.id === escolhida}" ${f.id === bloqueada ? "disabled" : ""}>${f.nome}</button>`).join("");
+    $("#pg-forma1").innerHTML = chips("#pg-forma1", pg.forma1, null);
+    $("#pg-forma2").innerHTML = chips("#pg-forma2", pg.forma2, pg.forma1);
+    $("#pg-bloco-duas").hidden = !duas;
+    $("#pg-rotulo-forma1").textContent = duas ? "1ª forma de pagamento" : "Forma de pagamento";
+    $("#pg-rotulo-valor1").textContent = `Valor no ${pg.forma1 ? forma(pg.forma1).nome : "1ª forma"} (R$)`;
+
+    const c = pgCalcular();
+    $("#pg-apagar").textContent = dinheiro(c.aPagar);
+    const v1 = lerValor($("#pg-valor1").value);
+    $("#pg-valor2").textContent = dinheiro(duas && v1 > 0 ? Math.max(0, r2(c.aPagar - v1)) : 0);
+    const temDinheiro = pg.forma1 === "dinheiro" || (duas && pg.forma2 === "dinheiro");
+    $("#pg-bloco-dinheiro").hidden = !temDinheiro;
+    if (temDinheiro) {
+      const parte = pg.forma1 === "dinheiro" ? (duas ? (v1 > 0 ? v1 : 0) : c.aPagar) : (duas && v1 > 0 ? r2(c.aPagar - v1) : 0);
+      $("#pg-rotulo-recebido").textContent = `Dinheiro recebido (R$)${parte > 0 ? ` · em dinheiro: ${dinheiro(parte)}` : ""}`;
+      const recTxt = $("#pg-recebido").value.trim();
+      const rec = lerValor(recTxt);
+      const t = $("#pg-troco");
+      t.classList.remove("erro");
+      if (!recTxt) t.innerHTML = `<span class="dica">Digite quanto o cliente entregou para calcular o troco.</span>`;
+      else if (!Number.isFinite(rec)) { t.textContent = "Valor inválido."; t.classList.add("erro"); }
+      else if (parte > 0 && rec < parte) { t.textContent = `Faltam ${dinheiro(r2(parte - rec))}.`; t.classList.add("erro"); }
+      else t.innerHTML = `Troco: <strong>${dinheiro(Math.max(0, r2(rec - parte)))}</strong>`;
+    }
+    const btn = $("#pg-registrar");
+    btn.disabled = !!c.erro;
+    btn.title = c.erro || "";
+    btn.textContent = c.erro ? "Registrar pagamento" : `Registrar pagamento de ${dinheiro(c.aPagar)}`;
+  }
+
+  let pgEnviando = false;
+  $("#form-pagar").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!pg || pgEnviando) return;
+    const c = pgCalcular();
+    if (c.erro) return toast(c.erro, "erro");
+    const btn = $("#pg-registrar");
+    pgEnviando = true;
+    btn.disabled = true;
+    btn.textContent = "Registrando…";
+    try {
+      await Api.registrarPagamento({
+        pedidos: [...pg.ids],
+        modo: pg.modo === "itens" ? "itens" : "valor",
+        valor: c.aPagar,
+        itens: [...pg.itens].filter(([, q]) => q > 0).map(([pedido_item_id, quantidade]) => ({ pedido_item_id, quantidade })),
+        formas: c.formas,
+        pagante: $("#pg-pagante").value.trim(),
+      });
+      toast(c.troco > 0 ? `Pagamento registrado. Troco: ${dinheiro(c.troco)}` : "Pagamento registrado.");
+      pgLimparForm();
+      await carregarPedidos();
+    } catch (err) {
+      toast(msgErro(err), "erro");
+    } finally {
+      pgEnviando = false;
+      if (pg) pgAtualizarValores();
+    }
+  });
+
+  $("#modal-pagar").addEventListener("click", async (e) => {
+    if (!pg) return;
+    const t = e.target;
+    if (t.matches("[data-fechar]") || t.id === "modal-pagar") return fecharPagamento();
+    const modo = t.closest("[data-pg-modo]");
+    const fBtn = t.closest("[data-forma]");
+    const div = t.closest("[data-pg-dividir]");
+    const mais = t.closest("[data-pg-item-mais]");
+    const menos = t.closest("[data-pg-item-menos]");
+    const estornar = t.closest("[data-pg-estornar]");
+    const desmarcar = t.closest("[data-pg-desmarcar]");
+    const marcar = t.closest("[data-pg-marcar]");
+    if (modo) {
+      pg.modo = modo.dataset.pgModo;
+      pgDesenharModo();
+      if (pg.modo === "valor") $("#pg-valor").focus();
+    } else if (fBtn && !fBtn.disabled) {
+      if (fBtn.parentElement.id === "pg-forma1") pg.forma1 = fBtn.dataset.forma;
+      else pg.forma2 = fBtn.dataset.forma;
+      pgAtualizarValores();
+      if (fBtn.dataset.forma === "dinheiro") $("#pg-recebido").focus();
+    } else if (div) {
+      $("#pg-valor").value = valorInput(r2(pgFalta() / Number(div.dataset.pgDividir)));
+      pgAtualizarValores();
+    } else if (mais) {
+      const id = Number(mais.dataset.pgItemMais);
+      pg.itens.set(id, Math.min(Number(mais.dataset.max), (pg.itens.get(id) || 0) + 1));
+      pgDesenharModo();
+    } else if (menos) {
+      const id = Number(menos.dataset.pgItemMenos);
+      const q = (pg.itens.get(id) || 0) - 1;
+      if (q > 0) pg.itens.set(id, q); else pg.itens.delete(id);
+      pgDesenharModo();
+    } else if (t.closest("[data-pg-ver-todos]")) {
+      pg.verTodos = true;
+      pgRedesenhar();
+    } else if (estornar) {
+      if (!confirm("Estornar este pagamento? Ele será apagado e o valor volta a ficar em aberto.")) return;
+      try {
+        await Api.estornarPagamento(Number(estornar.dataset.pgEstornar));
+        toast("Pagamento estornado.");
+        await carregarPedidos();
+      } catch (err) { toast(msgErro(err), "erro"); }
+    } else if (desmarcar || marcar) {
+      const id = Number((desmarcar || marcar).dataset[desmarcar ? "pgDesmarcar" : "pgMarcar"]);
+      await mudarPedido(id, { pago: !!marcar });
+      pgRedesenhar();
+    }
+  });
+  $("#modal-pagar").addEventListener("change", (e) => {
+    if (!pg) return;
+    const cb = e.target.closest("[data-pg-pedido]");
+    if (cb) {
+      const id = Number(cb.dataset.pgPedido);
+      if (cb.checked) pg.ids.add(id); else if (id !== pg.base) pg.ids.delete(id);
+      pgRedesenhar();
+    } else if (e.target.id === "pg-duas") {
+      pgAtualizarValores();
+      if (e.target.checked) $("#pg-valor1").focus();
+    }
+  });
+  $("#modal-pagar").addEventListener("input", (e) => {
+    if (pg && ["pg-valor", "pg-valor1", "pg-recebido"].includes(e.target.id)) pgAtualizarValores();
   });
 
   // ---------- Cardápio ----------
@@ -573,8 +971,30 @@
     const validos = pedidos.filter((p) => p.status !== "cancelado");
     const cancelados = pedidos.length - validos.length;
     const fat = validos.reduce((s, p) => s + Number(p.total), 0);
-    const naoPagos = validos.filter((p) => !p.pago);
-    const valorNaoPago = naoPagos.reduce((s, p) => s + Number(p.total), 0);
+    const naoPagos = validos.filter((p) => faltaPagar(p) > 0);
+    const valorNaoPago = naoPagos.reduce((s, p) => s + faltaPagar(p), 0);
+
+    // formas de pagamento (dos pedidos do período)
+    const porForma = new Map(FORMAS.map((f) => [f.id, { valor: 0, pags: new Set() }]));
+    let troco = 0, semForma = 0, nSemForma = 0, divididos = 0;
+    const pagsVistos = new Set();
+    for (const p of validos) {
+      const gs = pagamentosDe(p);
+      if (gs.length > 1) divididos++;
+      for (const g of gs) {
+        const fr = Number(g.valor) ? g.parte / Number(g.valor) : 0;
+        for (const f of g.pagamento_formas || []) {
+          const r = porForma.get(f.forma) || { valor: 0, pags: new Set() };
+          r.valor += Number(f.valor) * fr;
+          r.pags.add(g.id);
+          porForma.set(f.forma, r);
+          if (!pagsVistos.has(g.id)) troco += Number(f.troco) || 0;
+        }
+        pagsVistos.add(g.id);
+      }
+      if (pagoSemForma(p)) { semForma += Number(p.total) - valorPago(p); nSemForma++; }
+    }
+    const recebido = [...porForma.values()].reduce((s, r) => s + r.valor, 0) + semForma;
 
     const porItem = new Map();
     let qtdItens = 0;
@@ -608,7 +1028,8 @@
           <div class="kpi"><span>Pedidos</span><strong>${validos.length}</strong></div>
           <div class="kpi"><span>Ticket médio</span><strong>${dinheiro(validos.length ? fat / validos.length : 0)}</strong></div>
           <div class="kpi"><span>Itens vendidos</span><strong>${qtdItens}</strong></div>
-          <div class="kpi"><span>Não pagos</span><strong>${naoPagos.length} · ${dinheiro(valorNaoPago)}</strong></div>
+          <div class="kpi"><span>Recebido</span><strong>${dinheiro(recebido)}</strong></div>
+          <div class="kpi"><span>Falta receber</span><strong>${naoPagos.length} · ${dinheiro(valorNaoPago)}</strong></div>
           <div class="kpi"><span>Cancelados</span><strong>${cancelados}</strong></div>
         </div>
         <div class="duas-tabelas">
@@ -623,6 +1044,14 @@
             ${dias.length ? `<table class="tabela"><thead><tr><th>Dia</th><th class="num">Pedidos</th><th class="num">Total</th></tr></thead><tbody>
               ${dias.map((d) => `<tr><td>${fmtDia(d.dia)}</td><td class="num">${d.n}</td><td class="num">${dinheiro(d.valor)}</td></tr>`).join("")}
             </tbody></table>` : `<p class="dica">Sem vendas no período.</p>`}
+            <h3>Por forma de pagamento</h3>
+            <table class="tabela"><thead><tr><th>Forma</th><th class="num">Pagamentos</th><th class="num">Total</th><th class="num">%</th></tr></thead><tbody>
+              ${[...porForma].map(([id, r]) => `<tr><td>${esc(forma(id).nome)}</td><td class="num">${r.pags.size}</td><td class="num">${dinheiro(r.valor)}</td><td class="num">${recebido ? Math.round((r.valor / recebido) * 100) : 0}%</td></tr>`).join("")}
+              ${nSemForma ? `<tr><td>Pago sem forma registrada</td><td class="num">${nSemForma}</td><td class="num">${dinheiro(semForma)}</td><td class="num">${recebido ? Math.round((semForma / recebido) * 100) : 0}%</td></tr>` : ""}
+              <tr><td><strong>Total recebido</strong></td><td class="num"></td><td class="num"><strong>${dinheiro(recebido)}</strong></td><td class="num"></td></tr>
+              <tr><td>Falta receber</td><td class="num">${naoPagos.length}</td><td class="num">${dinheiro(valorNaoPago)}</td><td class="num"></td></tr>
+            </tbody></table>
+            <p class="dica">${troco > 0 ? `Troco dado em dinheiro: ${dinheiro(troco)} (já descontado). ` : ""}${divididos ? `${divididos} pedido(s) pagos em partes.` : ""}</p>
             <h3>Por origem do pedido</h3>
             <table class="tabela"><thead><tr><th>Tipo</th><th class="num">Pedidos</th><th class="num">Total</th></tr></thead><tbody>
               <tr><td>Na mesa</td><td class="num">${mesa.length}</td><td class="num">${dinheiro(soma(mesa))}</td></tr>
@@ -636,13 +1065,18 @@
 
   $("#btn-csv").addEventListener("click", () => {
     if (!relatorioAtual) return toast("Gere o relatório primeiro.", "erro");
-    const linhas = [["Data", "Hora", "Número", "Cliente", "Tipo", "Mesa", "Itens", "Total", "Situação", "Pago"]];
+    const linhas = [["Data", "Hora", "Número", "Cliente", "Tipo", "Mesa", "Itens", "Total", "Situação", "Pago",
+      "Valor pago", "Falta pagar", ...FORMAS.map((f) => f.nome), "Pagantes"]];
+    const br = (v) => r2(v).toFixed(2).replace(".", ",");
     for (const p of relatorioAtual.pedidos) {
       linhas.push([
         U.data(p.criado_em), hora(p.criado_em), p.numero, p.cliente_nome,
         textoLocal(p).replace(/ \d+$/, ""), p.mesa || "",
         (p.pedido_itens || []).map((l) => `${l.quantidade}x ${l.nome}`).join(" | "),
-        Number(p.total).toFixed(2).replace(".", ","), p.status, p.pago ? "Sim" : "Não",
+        Number(p.total).toFixed(2).replace(".", ","), p.status, p.pago ? "Sim" : (valorPago(p) > 0 ? "Parcial" : "Não"),
+        br(p.pago ? Number(p.total) : valorPago(p)), br(p.status === "cancelado" ? 0 : faltaPagar(p)),
+        ...(() => { const m = porFormaDoPedido(p); return FORMAS.map((f) => (m.get(f.id) ? br(m.get(f.id)) : "")); })(),
+        pagamentosDe(p).map((g) => g.pagante).filter(Boolean).join(" | "),
       ]);
     }
     const csv = "\ufeff" + linhas.map((l) => l.map((c) => {
@@ -802,6 +1236,7 @@
     if (e.key !== "Escape") return;
     if (!$("#modal-item").hidden) fecharItem();
     if (!$("#modal-pedido").hidden) fecharNovoPedido();
+    if (!$("#modal-pagar").hidden) fecharPagamento();
   });
 
   iniciar();

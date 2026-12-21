@@ -38,6 +38,8 @@
     return erro(msg);
   }
 
+  const AVISO_SCRIPT = "O banco ainda não tem a parte de pagamentos. Rode de novo o arquivo supabase/schema.sql no SQL Editor do Supabase.";
+
   // ------------------------------------------------------------------
   // Supabase
   // ------------------------------------------------------------------
@@ -132,21 +134,60 @@
         return (Array.isArray(data) ? data[0] : data) || null;
       },
 
+      // null = ainda não sabemos; false = o script de pagamentos não foi rodado no banco
+      pagamentosNoBanco: null,
+
       async listPedidos(desdeISO, ateISO) {
-        // busca em páginas para relatórios longos
-        const todos = [];
-        const passo = 1000;
-        for (let de = 0; ; de += passo) {
-          let q = sb.from("pedidos").select("*, pedido_itens(*)").gte("criado_em", desdeISO);
-          if (ateISO) q = q.lt("criado_em", ateISO);
-          const lote = await run(q.order("criado_em").range(de, de + passo - 1));
-          todos.push(...lote);
-          if (lote.length < passo) break;
+        const COM_PAGAMENTOS = "*, pedido_itens(*), pagamento_pedidos(valor, pagamentos(id, pagante, valor, modo, criado_em, " +
+          "pagamento_formas(forma, valor, recebido, troco), pagamento_itens(pedido_item_id, quantidade)))";
+        const buscar = async (campos) => {
+          // busca em páginas para relatórios longos
+          const todos = [];
+          const passo = 1000;
+          for (let de = 0; ; de += passo) {
+            let q = sb.from("pedidos").select(campos).gte("criado_em", desdeISO);
+            if (ateISO) q = q.lt("criado_em", ateISO);
+            const { data, error } = await q.order("criado_em").range(de, de + passo - 1);
+            if (error) throw error;
+            todos.push(...data);
+            if (data.length < passo) break;
+          }
+          return todos;
+        };
+        if (this.pagamentosNoBanco !== false) {
+          try {
+            const r = await buscar(COM_PAGAMENTOS);
+            this.pagamentosNoBanco = true;
+            return r;
+          } catch (e) {
+            // banco ainda sem as tabelas de pagamento: segue funcionando sem elas
+            if (!/pagamento/i.test((e && (e.message + " " + (e.details || "") + " " + (e.hint || ""))) || "")) throw traduzErro(e);
+            this.pagamentosNoBanco = false;
+          }
         }
-        return todos;
+        try { return await buscar("*, pedido_itens(*)"); } catch (e) { throw traduzErro(e); }
       },
       async atualizarPedido(id, patch) {
         return run(sb.from("pedidos").update(patch).eq("id", id));
+      },
+      async registrarPagamento(pg) {
+        if (this.pagamentosNoBanco === false) throw erro(AVISO_SCRIPT);
+        try {
+          return await run(sb.rpc("registrar_pagamento", {
+            p_pedidos: pg.pedidos,
+            p_modo: pg.modo,
+            p_valor: pg.modo === "valor" ? pg.valor : null,
+            p_itens: pg.modo === "itens" ? pg.itens : null,
+            p_formas: pg.formas,
+            p_pagante: pg.pagante || "",
+          }));
+        } catch (e) {
+          if (/registrar_pagamento/i.test(e.message)) throw erro(AVISO_SCRIPT);
+          throw e;
+        }
+      },
+      async estornarPagamento(id) {
+        return run(sb.rpc("estornar_pagamento", { p_pagamento_id: id }));
       },
       onPedidos(cb) {
         const canal = sb
@@ -376,10 +417,99 @@
       async listPedidos(desdeISO, ateISO) {
         const de = new Date(desdeISO).getTime();
         const ate = ateISO ? new Date(ateISO).getTime() : Infinity;
-        return espera(copia(ler().pedidos.filter((p) => {
+        const db = ler();
+        const pags = db.pagamentos || [];
+        return espera(copia(db.pedidos.filter((p) => {
           const t = new Date(p.criado_em).getTime();
           return t >= de && t < ate;
-        })));
+        }).map((p) => ({
+          ...p,
+          pagamento_pedidos: pags.filter((g) => g.pedidos.some((x) => x.pedido_id === p.id)).map((g) => ({
+            valor: g.pedidos.find((x) => x.pedido_id === p.id).valor,
+            pagamentos: {
+              id: g.id, pagante: g.pagante, valor: g.valor, modo: g.modo, criado_em: g.criado_em,
+              pagamento_formas: g.formas, pagamento_itens: g.itens,
+            },
+          })),
+        }))));
+      },
+
+      // mesma regra da função registrar_pagamento do banco
+      async registrarPagamento(pg) {
+        const db = ler();
+        db.pagamentos = db.pagamentos || [];
+        db.seq.pagamentos = db.seq.pagamentos || 0;
+        const r2 = (v) => Math.round(Number(v) * 100) / 100;
+        const ids = [...new Set(pg.pedidos)];
+        const peds = ids.map((id) => db.pedidos.find((p) => p.id === id));
+        if (!ids.length || peds.some((p) => !p)) throw erro("Pedido não encontrado. Atualize a tela.");
+        if (peds.some((p) => p.status === "cancelado")) throw erro("Pedido cancelado não pode receber pagamento.");
+        const pagoNo = (id) => db.pagamentos.reduce((s, g) => s + g.pedidos.filter((x) => x.pedido_id === id).reduce((a, x) => a + x.valor, 0), 0);
+        const falta = (p) => r2(Math.max(0, p.total - pagoNo(p.id)));
+        const alocar = new Map();
+        let valor = 0;
+        if (pg.modo === "itens") {
+          if (!pg.itens || !pg.itens.length) throw erro("Escolha os itens que esta pessoa vai pagar.");
+          for (const li of pg.itens) {
+            let item = null;
+            for (const p of peds) item = item || p.pedido_itens.find((x) => x.id === li.pedido_item_id);
+            if (!item) throw erro("Item não encontrado nesta conta. Atualize a tela.");
+            const ja = db.pagamentos.reduce((s, g) => s + (g.itens || []).filter((x) => x.pedido_item_id === item.id).reduce((a, x) => a + x.quantidade, 0), 0);
+            if (!(li.quantidade >= 1 && li.quantidade <= item.quantidade - ja)) throw erro(`Quantidade inválida para "${item.nome}". Talvez já tenha sido paga.`);
+            alocar.set(item.pedido_id, r2((alocar.get(item.pedido_id) || 0) + item.preco_unit * li.quantidade));
+            valor = r2(valor + item.preco_unit * li.quantidade);
+          }
+          for (const p of peds) if ((alocar.get(p.id) || 0) > falta(p) + 0.005) throw erro(`Os itens escolhidos passam do que falta pagar no pedido #${p.numero}.`);
+        } else {
+          valor = r2(pg.valor || 0);
+          const rest = r2(peds.reduce((s, p) => s + falta(p), 0));
+          if (valor <= 0) throw erro("Informe o valor a pagar.");
+          if (valor > rest + 0.005) throw erro(`O valor passa do que falta pagar (${rest.toFixed(2).replace(".", ",")}).`);
+          let sobra = valor;
+          for (const p of [...peds].sort((a, b) => a.criado_em.localeCompare(b.criado_em) || a.id - b.id)) {
+            if (sobra <= 0) break;
+            const parte = r2(Math.min(sobra, falta(p)));
+            if (parte > 0) { alocar.set(p.id, parte); sobra = r2(sobra - parte); }
+          }
+        }
+        if (!pg.formas || pg.formas.length < 1 || pg.formas.length > 2) throw erro("Escolha 1 ou 2 formas de pagamento.");
+        if (new Set(pg.formas.map((f) => f.forma)).size !== pg.formas.length) throw erro("Escolha duas formas de pagamento diferentes.");
+        const formas = pg.formas.map((f) => {
+          const v = r2(f.valor || 0);
+          if (v <= 0) throw erro("O valor de cada forma de pagamento precisa ser maior que zero.");
+          const recebido = f.forma === "dinheiro" && f.recebido != null && f.recebido !== "" ? r2(f.recebido) : null;
+          if (recebido != null && recebido < v) throw erro("O valor recebido em dinheiro é menor que o valor a pagar em dinheiro.");
+          return { forma: f.forma, valor: v, recebido, troco: recebido != null ? r2(recebido - v) : 0 };
+        });
+        const soma = r2(formas.reduce((s, f) => s + f.valor, 0));
+        if (Math.abs(soma - valor) > 0.005) throw erro("A soma das formas não bate com o valor a pagar.");
+        const g = {
+          id: ++db.seq.pagamentos, pagante: String(pg.pagante || "").trim().slice(0, 60), valor, modo: pg.modo,
+          criado_em: new Date().toISOString(), formas,
+          pedidos: [...alocar].map(([pedido_id, v]) => ({ pedido_id, valor: v })),
+          itens: pg.modo === "itens" ? pg.itens.map((x) => ({ pedido_item_id: x.pedido_item_id, quantidade: x.quantidade })) : [],
+        };
+        db.pagamentos.push(g);
+        for (const p of peds) { p.pago = pagoNo(p.id) >= p.total - 0.005; p.atualizado_em = new Date().toISOString(); }
+        gravar(db);
+        peds.forEach((p) => avisar("UPDATE", copia(p)));
+        return espera(g.id);
+      },
+      async estornarPagamento(id) {
+        const db = ler();
+        const g = (db.pagamentos || []).find((x) => x.id === id);
+        if (!g) return espera();
+        db.pagamentos = db.pagamentos.filter((x) => x !== g);
+        for (const { pedido_id } of g.pedidos) {
+          const p = db.pedidos.find((x) => x.id === pedido_id);
+          if (!p) continue;
+          const pago = db.pagamentos.reduce((s, k) => s + k.pedidos.filter((x) => x.pedido_id === p.id).reduce((a, x) => a + x.valor, 0), 0);
+          p.pago = pago >= p.total - 0.005;
+          p.atualizado_em = new Date().toISOString();
+          avisar("UPDATE", copia(p));
+        }
+        gravar(db);
+        return espera();
       },
       async atualizarPedido(id, patch) {
         const db = ler();
