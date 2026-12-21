@@ -38,6 +38,7 @@
     return erro(msg);
   }
 
+  const AVISO_SCRIPT_EDITAR = "O banco ainda não tem a parte de alterar pedidos. Rode de novo o arquivo supabase/schema.sql no SQL Editor do Supabase.";
   const AVISO_SCRIPT = "O banco ainda não tem a parte de pagamentos. Rode de novo o arquivo supabase/schema.sql no SQL Editor do Supabase.";
 
   // ------------------------------------------------------------------
@@ -132,6 +133,28 @@
       async consultarPedido(token) {
         const data = await run(sb.rpc("consultar_pedido", { p_token: token }));
         return (Array.isArray(data) ? data[0] : data) || null;
+      },
+      async detalhesPedido(token) {
+        try {
+          return await run(sb.rpc("detalhes_pedido", { p_token: token }));
+        } catch (e) {
+          if (/detalhes_pedido/i.test(e.message)) return null; // banco ainda sem a função
+          throw e;
+        }
+      },
+      async alterarPedidoCliente(token, itens, observacao) {
+        return run(sb.rpc("alterar_pedido_cliente", { p_token: token, p_itens: itens, p_observacao: observacao || "" }));
+      },
+      async alterarPedidoCaixa(p) {
+        try {
+          return await run(sb.rpc("alterar_pedido_caixa", {
+            p_pedido_id: p.id, p_itens: p.itens, p_observacao: p.observacao || "",
+            p_cliente_nome: p.cliente_nome, p_tipo: p.tipo, p_mesa: p.tipo === "mesa" ? p.mesa : null,
+          }));
+        } catch (e) {
+          if (/alterar_pedido_caixa/i.test(e.message)) throw erro(AVISO_SCRIPT_EDITAR);
+          throw e;
+        }
       },
 
       // null = ainda não sabemos; false = o script de pagamentos não foi rodado no banco
@@ -254,7 +277,7 @@
       const agora = new Date().toISOString();
       return {
         seq: { categorias: 5, itens: 5, pedidos: 0, pedido_itens: 0 },
-        configuracoes: { id: 1, nome_loja: "Mamute Café", num_mesas: 6, aceitando_pedidos: true },
+        configuracoes: { id: 1, nome_loja: "Mamute Café", num_mesas: 6, aceitando_pedidos: true, cliente_edita_ate: "recebido" },
         categorias: [
           { id: 1, nome: "Cafés", ordem: 1 },
           { id: 2, nome: "Chás", ordem: 2 },
@@ -308,7 +331,7 @@
     return {
       modo: "demo",
 
-      async getConfig() { return espera(copia(ler().configuracoes)); },
+      async getConfig() { return espera(copia({ cliente_edita_ate: "recebido", ...ler().configuracoes })); },
       async saveConfig(patch) {
         const db = ler();
         Object.assign(db.configuracoes, patch);
@@ -412,6 +435,75 @@
       async consultarPedido(token) {
         const p = ler().pedidos.find((x) => x.token === token);
         return espera(p ? { numero: p.numero, status: p.status, total: p.total } : null);
+      },
+      async detalhesPedido(token) {
+        const db = ler();
+        const p = db.pedidos.find((x) => x.token === token);
+        if (!p) return espera(null);
+        const ate = db.configuracoes.cliente_edita_ate || "recebido";
+        const temPag = (db.pagamentos || []).some((g) => g.pedidos.some((x) => x.pedido_id === p.id));
+        return espera(copia({
+          numero: p.numero, status: p.status, total: p.total, tipo: p.tipo, mesa: p.mesa,
+          cliente_nome: p.cliente_nome, observacao: p.observacao,
+          pode_alterar: p.tipo !== "balcao" && !temPag &&
+            (ate === "recebido" ? p.status === "recebido" : ate === "pronto" ? ["recebido", "preparo", "pronto"].includes(p.status) : false),
+          itens: p.pedido_itens.map((l) => ({ pedido_item_id: l.id, item_id: l.item_id, nome: l.nome, preco_unit: l.preco_unit, quantidade: l.quantidade, observacao: l.observacao })),
+        }));
+      },
+      async alterarPedidoCliente(token, itens, observacao) {
+        const d = await this.detalhesPedido(token);
+        if (!d) throw erro("Pedido não encontrado.");
+        if (!d.pode_alterar) throw erro("Este pedido não pode mais ser alterado por aqui. Fale com nossa equipe no caixa.");
+        const p = ler().pedidos.find((x) => x.token === token);
+        return this._editar(p.id, itens, observacao, "cliente", null);
+      },
+      async alterarPedidoCaixa(p) {
+        if (!String(p.cliente_nome || "").trim()) throw erro("Informe o nome do cliente (até 60 letras).");
+        return this._editar(p.id, p.itens, p.observacao, "caixa", { cliente_nome: String(p.cliente_nome).trim().slice(0, 60), tipo: p.tipo, mesa: p.tipo === "mesa" ? p.mesa : null });
+      },
+      // mesma regra da função aplicar_edicao_pedido do banco
+      async _editar(id, itens, observacao, por, extra) {
+        const db = ler();
+        const p = db.pedidos.find((x) => x.id === id);
+        if (!p) throw erro("Pedido não encontrado.");
+        if (["entregue", "cancelado"].includes(p.status)) throw erro("Este pedido já foi finalizado e não pode mais ser alterado.");
+        if (!Array.isArray(itens) || !itens.length) throw erro("O pedido precisa ter pelo menos um item. Para desistir de tudo, peça o cancelamento no caixa.");
+        const pags = db.pagamentos || [];
+        const pagoQ = (lid) => pags.reduce((s, g) => s + (g.itens || []).filter((x) => x.pedido_item_id === lid).reduce((a, x) => a + x.quantidade, 0), 0);
+        db.seq.pedido_itens = db.seq.pedido_itens || 0;
+        const novas = [];
+        for (const li of itens) {
+          const qtd = Number(li.quantidade);
+          if (!(qtd >= 1 && qtd <= 50)) throw erro("Quantidade inválida.");
+          if (li.pedido_item_id) {
+            const ant = p.pedido_itens.find((x) => x.id === li.pedido_item_id);
+            if (!ant) throw erro("Item do pedido não encontrado. Atualize a tela.");
+            const it = db.itens.find((x) => x.id === ant.item_id);
+            if (qtd > ant.quantidade && !(it && it.disponivel)) throw erro(`"${ant.nome}" está esgotado. Só dá para diminuir ou tirar.`);
+            if (qtd < pagoQ(ant.id)) throw erro(`"${ant.nome}" já foi pago. Estorne o pagamento antes de diminuir.`);
+            novas.push({ ...ant, quantidade: qtd, observacao: String(li.observacao || "").trim().slice(0, 200) });
+          } else {
+            const it = db.itens.find((x) => x.id === li.item_id);
+            if (!it || !it.disponivel) throw erro("Um dos itens não está mais disponível. Atualize o cardápio.");
+            novas.push({ id: ++db.seq.pedido_itens, pedido_id: p.id, item_id: it.id, nome: it.nome, preco_unit: it.preco, quantidade: qtd, observacao: String(li.observacao || "").trim().slice(0, 200) });
+          }
+        }
+        for (const ant of p.pedido_itens) {
+          if (!novas.some((n) => n.id === ant.id) && pagoQ(ant.id) > 0) throw erro("Um item que você tirou já foi pago. Estorne o pagamento antes.");
+        }
+        const total = Math.round(novas.reduce((s, l) => s + l.preco_unit * l.quantidade, 0) * 100) / 100;
+        const pago = pags.reduce((s, g) => s + g.pedidos.filter((x) => x.pedido_id === p.id).reduce((a, x) => a + x.valor, 0), 0);
+        if (pago > total + 0.005) throw erro("O novo total fica menor do que já foi pago. Estorne o pagamento antes.");
+        p.pago = (pago > 0 && pago >= total - 0.005) || (p.pago && pago === 0 && total <= p.total);
+        p.pedido_itens = novas;
+        p.total = total;
+        p.observacao = String(observacao || "").trim().slice(0, 300);
+        p.editado_em = p.atualizado_em = new Date().toISOString();
+        p.editado_por = por;
+        if (extra) Object.assign(p, extra);
+        gravar(db);
+        avisar("UPDATE", copia(p));
+        return espera(total);
       },
 
       async listPedidos(desdeISO, ateISO) {

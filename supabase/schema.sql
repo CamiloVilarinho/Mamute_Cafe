@@ -600,6 +600,204 @@ revoke all on function public.estornar_pagamento(bigint) from public;
 grant execute on function public.registrar_pagamento(bigint[], text, numeric, jsonb, jsonb, text) to authenticated;
 grant execute on function public.estornar_pagamento(bigint) to authenticated;
 
+-- ---------- Alterar pedido ----------
+-- Até quando o cliente pode alterar o próprio pedido pelo celular:
+--   'recebido' = enquanto estiver em Novos; 'pronto' = até ser entregue; 'nunca' = só o caixa altera
+alter table public.configuracoes add column if not exists cliente_edita_ate text not null default 'recebido';
+alter table public.configuracoes drop constraint if exists configuracoes_cliente_edita_ate_check;
+alter table public.configuracoes add constraint configuracoes_cliente_edita_ate_check
+  check (cliente_edita_ate in ('recebido', 'pronto', 'nunca'));
+
+alter table public.pedidos add column if not exists editado_em timestamptz;
+alter table public.pedidos add column if not exists editado_por text;  -- 'cliente' ou 'caixa'
+
+-- Aplica a nova lista de itens a um pedido (uso interno).
+--   p_itens: [{"pedido_item_id": 10, "item_id": 3, "quantidade": 2, "observacao": ""}, ...]
+--   Linhas com pedido_item_id mantêm o preço original; linhas novas usam o preço atual do cardápio.
+create or replace function public.aplicar_edicao_pedido(
+  p_pedido_id bigint, p_itens jsonb, p_observacao text, p_por text
+)
+returns numeric
+language plpgsql security definer set search_path = public
+as $$
+declare
+  v_pedido  public.pedidos;
+  v_linha   jsonb;
+  v_antiga  public.pedido_itens;
+  v_item    public.itens;
+  v_qtd     int;
+  v_pago_q  int;
+  v_manter  bigint[] := '{}';
+  v_total   numeric(10,2);
+  v_pago    numeric(10,2);
+  v_obs     text := btrim(coalesce(p_observacao, ''));
+  v_id      bigint;
+begin
+  select * into v_pedido from public.pedidos where id = p_pedido_id for update;
+  if not found then
+    raise exception 'Pedido não encontrado.';
+  end if;
+  if v_pedido.status in ('entregue', 'cancelado') then
+    raise exception 'Este pedido já foi finalizado e não pode mais ser alterado.';
+  end if;
+  if char_length(v_obs) > 300 then
+    raise exception 'Observação muito longa.';
+  end if;
+  if p_itens is null or jsonb_typeof(p_itens) <> 'array'
+     or jsonb_array_length(p_itens) < 1 or jsonb_array_length(p_itens) > 40 then
+    raise exception 'O pedido precisa ter pelo menos um item. Para desistir de tudo, peça o cancelamento no caixa.';
+  end if;
+
+  for v_linha in select * from jsonb_array_elements(p_itens) loop
+    v_qtd := coalesce((v_linha->>'quantidade')::int, 0);
+    if v_qtd < 1 or v_qtd > 50 then
+      raise exception 'Quantidade inválida.';
+    end if;
+    v_id := nullif(v_linha->>'pedido_item_id', '')::bigint;
+    if v_id is not null then
+      select * into v_antiga from public.pedido_itens where id = v_id and pedido_id = p_pedido_id;
+      if not found then
+        raise exception 'Item do pedido não encontrado. Atualize a tela.';
+      end if;
+      if v_id = any(v_manter) then
+        raise exception 'Item repetido na alteração.';
+      end if;
+      if v_qtd > v_antiga.quantidade
+         and not exists (select 1 from public.itens i where i.id = v_antiga.item_id and i.disponivel) then
+        raise exception '"%" está esgotado. Só dá para diminuir ou tirar.', v_antiga.nome;
+      end if;
+      select coalesce(sum(pi.quantidade), 0) into v_pago_q from public.pagamento_itens pi where pi.pedido_item_id = v_id;
+      if v_qtd < v_pago_q then
+        raise exception '"%" já foi pago (% un.). Estorne o pagamento antes de diminuir.', v_antiga.nome, v_pago_q;
+      end if;
+      update public.pedido_itens
+         set quantidade = v_qtd, observacao = left(btrim(coalesce(v_linha->>'observacao', '')), 200)
+       where id = v_id;
+      v_manter := v_manter || v_id;
+    else
+      select * into v_item from public.itens i where i.id = (v_linha->>'item_id')::bigint;
+      if not found or not v_item.disponivel then
+        raise exception 'Um dos itens não está mais disponível. Atualize o cardápio.';
+      end if;
+      insert into public.pedido_itens (pedido_id, item_id, nome, preco_unit, quantidade, observacao)
+      values (p_pedido_id, v_item.id, v_item.nome, v_item.preco, v_qtd,
+              left(btrim(coalesce(v_linha->>'observacao', '')), 200))
+      returning id into v_id;
+      v_manter := v_manter || v_id;
+    end if;
+  end loop;
+
+  -- itens tirados do pedido
+  if exists (select 1 from public.pagamento_itens pi join public.pedido_itens l on l.id = pi.pedido_item_id
+              where l.pedido_id = p_pedido_id and not (l.id = any(v_manter))) then
+    raise exception 'Um item que você tirou já foi pago. Estorne o pagamento antes.';
+  end if;
+  delete from public.pedido_itens where pedido_id = p_pedido_id and not (id = any(v_manter));
+
+  select coalesce(sum(preco_unit * quantidade), 0) into v_total from public.pedido_itens where pedido_id = p_pedido_id;
+  select coalesce(sum(valor), 0) into v_pago from public.pagamento_pedidos where pedido_id = p_pedido_id;
+  if v_pago > v_total + 0.005 then
+    raise exception 'O novo total (R$ %) fica menor do que já foi pago (R$ %). Estorne o pagamento antes.',
+      replace(to_char(v_total, 'FM999990.00'), '.', ','), replace(to_char(v_pago, 'FM999990.00'), '.', ',');
+  end if;
+
+  update public.pedidos
+     set total = v_total, observacao = v_obs, editado_em = now(), editado_por = p_por,
+         pago = (v_pago >= v_total - 0.005 and v_pago > 0) or (pago and v_pago = 0 and v_total <= total)
+   where id = p_pedido_id;
+  return v_total;
+end;
+$$;
+
+-- Cliente altera o próprio pedido (só com o código secreto do pedido)
+create or replace function public.alterar_pedido_cliente(p_token uuid, p_itens jsonb, p_observacao text)
+returns numeric
+language plpgsql security definer set search_path = public
+as $$
+declare
+  v_pedido public.pedidos;
+  v_ate    text;
+begin
+  select * into v_pedido from public.pedidos where token = p_token;
+  if not found then
+    raise exception 'Pedido não encontrado.';
+  end if;
+  select cliente_edita_ate into v_ate from public.configuracoes where id = 1;
+  if v_pedido.tipo = 'balcao' or v_ate = 'nunca'
+     or (v_ate = 'recebido' and v_pedido.status <> 'recebido')
+     or v_pedido.status not in ('recebido', 'preparo', 'pronto') then
+    raise exception 'Este pedido não pode mais ser alterado por aqui. Fale com nossa equipe no caixa.';
+  end if;
+  if exists (select 1 from public.pagamento_pedidos where pedido_id = v_pedido.id) then
+    raise exception 'Este pedido já tem pagamento registrado. Para alterar, fale com nossa equipe no caixa.';
+  end if;
+  return public.aplicar_edicao_pedido(v_pedido.id, p_itens, p_observacao, 'cliente');
+end;
+$$;
+
+-- Caixa altera qualquer pedido ainda não entregue (itens, observação, nome e local)
+create or replace function public.alterar_pedido_caixa(
+  p_pedido_id bigint, p_itens jsonb, p_observacao text,
+  p_cliente_nome text, p_tipo text, p_mesa int
+)
+returns numeric
+language plpgsql security definer set search_path = public
+as $$
+declare
+  v_nome text := btrim(coalesce(p_cliente_nome, ''));
+  v_total numeric;
+begin
+  if not public.is_admin() then
+    raise exception 'Sem permissão.';
+  end if;
+  if char_length(v_nome) < 1 or char_length(v_nome) > 60 then
+    raise exception 'Informe o nome do cliente (até 60 letras).';
+  end if;
+  if p_tipo is null or p_tipo not in ('mesa', 'balcao', 'viagem') then
+    raise exception 'Tipo de pedido inválido.';
+  end if;
+  if p_tipo = 'mesa' and (p_mesa is null or p_mesa < 1
+     or p_mesa > (select num_mesas from public.configuracoes where id = 1)) then
+    raise exception 'Mesa inválida.';
+  end if;
+  v_total := public.aplicar_edicao_pedido(p_pedido_id, p_itens, p_observacao, 'caixa');
+  update public.pedidos
+     set cliente_nome = v_nome, tipo = p_tipo, mesa = case when p_tipo = 'mesa' then p_mesa end
+   where id = p_pedido_id;
+  return v_total;
+end;
+$$;
+
+-- Cliente vê os itens do próprio pedido para poder alterar
+create or replace function public.detalhes_pedido(p_token uuid)
+returns jsonb
+language sql stable security definer set search_path = public
+as $$
+  select jsonb_build_object(
+    'numero', p.numero, 'status', p.status, 'total', p.total, 'tipo', p.tipo, 'mesa', p.mesa,
+    'cliente_nome', p.cliente_nome, 'observacao', p.observacao,
+    'pode_alterar', p.tipo <> 'balcao'
+      and not exists (select 1 from public.pagamento_pedidos pp where pp.pedido_id = p.id)
+      and case c.cliente_edita_ate
+            when 'recebido' then p.status = 'recebido'
+            when 'pronto' then p.status in ('recebido', 'preparo', 'pronto')
+            else false end,
+    'itens', coalesce((select jsonb_agg(jsonb_build_object(
+        'pedido_item_id', l.id, 'item_id', l.item_id, 'nome', l.nome, 'preco_unit', l.preco_unit,
+        'quantidade', l.quantidade, 'observacao', l.observacao) order by l.id)
+      from public.pedido_itens l where l.pedido_id = p.id), '[]'::jsonb))
+  from public.pedidos p, public.configuracoes c
+  where p.token = p_token and c.id = 1;
+$$;
+
+revoke all on function public.aplicar_edicao_pedido(bigint, jsonb, text, text) from public;
+revoke all on function public.alterar_pedido_cliente(uuid, jsonb, text) from public;
+revoke all on function public.alterar_pedido_caixa(bigint, jsonb, text, text, text, int) from public;
+revoke all on function public.detalhes_pedido(uuid) from public;
+grant execute on function public.alterar_pedido_cliente(uuid, jsonb, text) to anon, authenticated;
+grant execute on function public.alterar_pedido_caixa(bigint, jsonb, text, text, text, int) to authenticated;
+grant execute on function public.detalhes_pedido(uuid) to anon, authenticated;
+
 -- ---------- Tempo real (pedidos chegam na tela do caixa na hora) ----------
 
 do $$

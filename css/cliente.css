@@ -98,3 +98,6 @@ body { padding-bottom: 6rem; }
 .etapas li.feito { color: var(--verde); font-weight: 700; }
 .etapas li.feito::before { background: var(--verde); color: #fff; content: "✓"; }
 .cancelado { color: var(--vermelho); font-weight: 700; }
+.faixa.editando { background: #fdf0d5; color: var(--marrom-escuro); font-weight: 600; position: sticky; top: 0; z-index: 30; display: flex; gap: .3rem .8rem; justify-content: center; align-items: center; flex-wrap: wrap; }
+.faixa.editando .faixa-btn { color: var(--vermelho); }
+#btn-alterar { margin-bottom: .6rem; }

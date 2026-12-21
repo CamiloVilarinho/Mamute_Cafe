@@ -122,6 +122,13 @@
         <label class="campo"><span>Nome do café</span><input id="aj-nome" maxlength="60" required></label>
         <label class="campo"><span>Número de mesas</span><input id="aj-mesas" type="number" min="1" max="200" required></label>
         <label class="interruptor"><input type="checkbox" id="aj-aceitando"> <span>Aceitando pedidos pelo cardápio digital</span></label>
+        <label class="campo"><span>Cliente pode alterar o próprio pedido pelo celular</span>
+          <select id="aj-edita">
+            <option value="recebido">Só enquanto estiver em Novos</option>
+            <option value="pronto">Até o pedido ser entregue</option>
+            <option value="nunca">Não, só o caixa altera</option>
+          </select>
+        </label>
         <button class="btn" type="submit">Salvar</button>
       </form>
       <div class="cartao" style="max-width:720px">
@@ -137,6 +144,21 @@
           <button class="btn" type="submit">Criar usuário</button>
           <p class="dica">Anote a senha e entregue à pessoa. Ela pode trocar depois em "Minha senha".</p>
         </form>
+      </div>
+      <div class="cartao" style="max-width:720px">
+        <h2>Impressora</h2>
+        <p class="dica">Cupom para impressora térmica de 80 mm. Os ajustes abaixo valem só para este computador.</p>
+        <label class="interruptor"><input type="checkbox" id="aj-imprimir-auto"> <span>Imprimir automaticamente os pedidos novos e os alterados pelo cliente</span></label>
+        <button type="button" class="btn claro" id="btn-teste-impressao">🖨 Imprimir cupom de teste</button>
+        <details class="dica-impressora">
+          <summary>Como configurar a impressora</summary>
+          <ol>
+            <li>Instale o driver da impressora no Windows (vem no CD ou no site do fabricante) e ligue-a pelo USB ou pela rede.</li>
+            <li>Em Configurações do Windows &gt; Impressoras, defina a impressora térmica como <strong>padrão</strong>.</li>
+            <li>Clique em "Imprimir cupom de teste". Na janela do Chrome, escolha a impressora térmica, em "Mais definições" deixe <strong>Margens: Nenhuma</strong>, <strong>Escala: Padrão</strong> e desmarque <strong>Cabeçalhos e rodapés</strong>. O Chrome guarda essas escolhas.</li>
+            <li>Para imprimir sem a janela do Chrome (necessário na impressão automática): crie um atalho do Chrome na área de trabalho, clique com o botão direito &gt; Propriedades e, no campo Destino, acrescente no final <code>--kiosk-printing</code> (com um espaço antes). Feche todas as janelas do Chrome e abra o caixa sempre por esse atalho.</li>
+          </ol>
+        </details>
       </div>
       <form id="form-senha" class="cartao" style="max-width:480px">
         <h2>Minha senha</h2>
@@ -194,6 +216,7 @@
           <div id="pg-resumo" class="pg-resumo"></div>
           <h3>Pagamentos registrados</h3>
           <div id="pg-historico"></div>
+          <button type="button" class="btn pequeno claro" id="pg-imprimir" style="margin-top:.8rem">🖨 Imprimir conta</button>
         </section>
         <section class="pg-novo">
           <div id="pg-aviso"></div>
@@ -207,10 +230,10 @@
             <div id="pg-modo-valor" hidden>
               <label class="campo"><span>Valor que esta pessoa vai pagar (R$)</span><input id="pg-valor" inputmode="decimal" placeholder="0,00" autocomplete="off"></label>
               <div class="pg-atalhos">
-                <span class="dica">Dividir o que falta:</span>
-                <button type="button" class="btn pequeno claro" data-pg-dividir="2">em 2</button>
-                <button type="button" class="btn pequeno claro" data-pg-dividir="3">em 3</button>
-                <button type="button" class="btn pequeno claro" data-pg-dividir="4">em 4</button>
+                <label for="pg-pessoas" class="dica">Dividir o que falta por</label>
+                <input id="pg-pessoas" type="number" min="2" max="100" inputmode="numeric" placeholder="nº">
+                <span class="dica">pessoas</span>
+                <button type="button" class="btn pequeno claro" data-pg-dividir>Calcular</button>
               </div>
             </div>
             <div id="pg-modo-itens" hidden>
@@ -272,6 +295,9 @@
       <button class="btn bloco" type="submit" id="btn-salvar-item">Salvar</button>
     </form>
   </div>
+
+  <!-- Cupom para a impressora térmica (só aparece na impressão) -->
+  <div id="cupom" hidden></div>
 
   <script src="config.js"></script>
   <script src="vendor/supabase.js"></script>

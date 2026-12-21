@@ -9,6 +9,8 @@
   let itens = [];
   let pedidosHoje = [];
   let idsConhecidos = null; // null = primeira carga (não toca som)
+  const conhecidosEdicao = new Map(); // pedido -> editado_em já visto
+  const destacarEdicao = new Set();   // pedidos alterados pelo cliente há pouco
   let relatorioAtual = null;
   let desligarTempoReal = null;
 
@@ -139,13 +141,28 @@
       return;
     }
     const novos = [];
+    const alterados = [];
     if (idsConhecidos) {
       for (const p of pedidosHoje) if (!idsConhecidos.has(p.id) && p.status === "recebido") novos.push(p.id);
+      for (const p of pedidosHoje) {
+        if (p.editado_em && p.editado_por === "cliente" && idsConhecidos.has(p.id) && conhecidosEdicao.get(p.id) !== p.editado_em) alterados.push(p);
+      }
     }
     idsConhecidos = new Set(pedidosHoje.map((p) => p.id));
+    for (const p of pedidosHoje) if (p.editado_em) conhecidosEdicao.set(p.id, p.editado_em);
     if (novos.length) {
       tocar();
       toast(novos.length === 1 ? "Novo pedido chegou!" : `${novos.length} novos pedidos!`);
+    }
+    if (alterados.length) {
+      if (!novos.length) tocar();
+      alterados.forEach((p) => destacarEdicao.add(p.id));
+      setTimeout(() => { alterados.forEach((p) => destacarEdicao.delete(p.id)); }, 60000);
+      toast(alterados.length === 1 ? `O cliente alterou o pedido #${alterados[0].numero}.` : `${alterados.length} pedidos foram alterados pelos clientes.`);
+    }
+    if (impressaoAutomatica()) {
+      const imprimir = pedidosHoje.filter((p) => novos.includes(p.id) || alterados.includes(p));
+      if (imprimir.length) imprimirCupom(imprimir, { cozinha: false });
     }
     desenharPedidos(new Set(novos));
     if (pg) pgRedesenhar();
@@ -247,6 +264,7 @@
           ${localHtml(p)}
         </div>
         <div class="pedido-cliente">${esc(p.cliente_nome)}</div>
+        ${p.editado_em ? `<div class="pedido-alterado${destacarEdicao.has(p.id) ? " novo" : ""}">✏️ Alterado ${p.editado_por === "cliente" ? "pelo cliente " : ""}às ${hora(p.editado_em)}</div>` : ""}
         <div class="pedido-hora${min >= 15 && p.status !== "pronto" ? " atrasado" : ""}">${hora(p.criado_em)} · há ${min} min</div>
         <ul>${itensHtml}</ul>
         ${p.observacao ? `<div class="pedido-obs">📝 ${esc(p.observacao)}</div>` : ""}
@@ -255,7 +273,11 @@
           ${pagoHtml(p)}
         </div>
         <div class="pedido-rodape">
-          <button class="btn pequeno claro" data-cancelar="${p.id}">Cancelar</button>
+          <span class="pedido-botoes">
+            <button class="btn pequeno claro" data-cancelar="${p.id}">Cancelar</button>
+            <button class="btn pequeno claro" data-editar-pedido="${p.id}" title="Alterar itens, nome ou local">Alterar</button>
+            <button class="btn pequeno claro" data-imprimir="${p.id}" title="Imprimir cupom" aria-label="Imprimir cupom">🖨</button>
+          </span>
           <span class="pedido-botoes">
             ${ant ? `<button class="btn pequeno claro" data-status="${p.id}" data-para="${ant.status}" title="Voltar para ${ant.nome}" aria-label="Voltar para ${ant.nome}">← Voltar</button>` : ""}
             ${prox ? `<button class="btn pequeno" data-status="${p.id}" data-para="${prox.status}">${prox.texto} →</button>` : ""}
@@ -292,7 +314,7 @@
             <td class="num">${dinheiro(p.total)}</td>
             <td>${p.status === "cancelado" ? "Cancelado" : "Entregue"}</td>
             <td>${p.status === "cancelado" ? "" : pagoHtml(p)}</td>
-            <td><button class="btn pequeno claro" data-reabrir="${p.id}">Reabrir</button></td>
+            <td style="white-space:nowrap"><button class="btn pequeno claro" data-imprimir="${p.id}" aria-label="Imprimir cupom">🖨</button> <button class="btn pequeno claro" data-reabrir="${p.id}">Reabrir</button></td>
           </tr>`).join("")}
         </tbody></table></div>`
       : `<p class="dica">Nenhum pedido finalizado hoje.</p>`;
@@ -315,6 +337,18 @@
     const pago = e.target.closest("[data-pagar]");
     const canc = e.target.closest("[data-cancelar]");
     const reab = e.target.closest("[data-reabrir]");
+    const edp = e.target.closest("[data-editar-pedido]");
+    const imp = e.target.closest("[data-imprimir]");
+    if (edp) {
+      const p = pedidosHoje.find((x) => x.id === Number(edp.dataset.editarPedido));
+      if (p) carregarCardapio().catch(() => {}).then(() => abrirNovoPedido(p));
+      return;
+    }
+    if (imp) {
+      const p = pedidosHoje.find((x) => x.id === Number(imp.dataset.imprimir));
+      if (p) imprimirCupom([p]);
+      return;
+    }
     if (st) {
       const id = Number(st.dataset.status);
       const p = pedidosHoje.find((x) => x.id === id);
@@ -356,10 +390,13 @@
     let total = 0;
     $("#np-linhas").innerHTML = np.length ? np.map((l) => {
       const it = itens.find((i) => i.id === l.item_id);
-      if (!it) return "";
-      total += it.preco * l.quantidade;
-      return `<div class="np-linha"><div class="np-linha-topo"><span><strong>${l.quantidade}×</strong> ${esc(it.nome)}</span><span>${dinheiro(it.preco * l.quantidade)} ${npPasso(it.id)}</span></div>
-        <input data-np-obs="${it.id}" maxlength="200" placeholder="Observação do item" value="${esc(l.observacao)}"></div>`;
+      if (!it && !l.pedido_item_id) return "";
+      // linha que já estava no pedido mantém o preço de quando foi pedida
+      const preco = l.preco_unit != null ? Number(l.preco_unit) : Number(it.preco);
+      const nome = l.nome || it.nome;
+      total += preco * l.quantidade;
+      return `<div class="np-linha"><div class="np-linha-topo"><span><strong>${l.quantidade}×</strong> ${esc(nome)}</span><span>${dinheiro(preco * l.quantidade)} ${npPasso(l.item_id)}</span></div>
+        <input data-np-obs="${l.item_id}" maxlength="200" placeholder="Observação do item" value="${esc(l.observacao)}"></div>`;
     }).join("") : `<p class="dica">Escolha os itens na lista ao lado.</p>`;
     $("#np-total").textContent = dinheiro(total);
     $$("[data-np-passo]").forEach((el) => { el.innerHTML = npPasso(Number(el.dataset.npPasso)); });
@@ -372,14 +409,29 @@
     if (l.quantidade <= 0) np = np.filter((x) => x !== l);
     npDesenharResumo();
   }
-  function abrirNovoPedido() {
+  let npEditando = null; // pedido sendo alterado (null = pedido novo)
+  function abrirNovoPedido(pedido) {
+    npEditando = pedido || null;
     np = [];
+    if (pedido) {
+      // junta linhas do mesmo item; item apagado do cardápio ganha um id negativo só para a tela
+      for (const l of pedido.pedido_itens || []) {
+        const chave = l.item_id || -l.id;
+        const ja = np.find((x) => x.item_id === chave);
+        if (ja) { ja.quantidade += l.quantidade; if (l.observacao) ja.observacao = [ja.observacao, l.observacao].filter(Boolean).join("; "); continue; }
+        np.push({ item_id: chave, pedido_item_id: l.id, preco_unit: Number(l.preco_unit), nome: l.nome, quantidade: l.quantidade, observacao: l.observacao || "" });
+      }
+    }
     let opcoes = `<option value="balcao">Balcão</option><option value="viagem">Para viagem</option>`;
     for (let i = 1; i <= config.num_mesas; i++) opcoes += `<option value="mesa-${i}">Mesa ${i}</option>`;
     $("#np-local").innerHTML = opcoes;
-    $("#np-nome").value = "";
-    $("#np-obs").value = "";
+    $("#np-local").value = pedido ? (pedido.tipo === "mesa" ? `mesa-${pedido.mesa}` : pedido.tipo) : "balcao";
+    $("#np-nome").value = pedido ? pedido.cliente_nome : "";
+    $("#np-obs").value = pedido ? pedido.observacao || "" : "";
     $("#np-pago").checked = false;
+    $("#np-pago").closest("label").hidden = !!pedido;
+    $("#titulo-pedido").textContent = pedido ? `Alterar pedido #${pedido.numero}` : "Adicionar pedido";
+    $("#np-enviar").textContent = pedido ? "Salvar alterações" : "Lançar pedido";
     $("#np-busca").value = "";
     npDesenharItens();
     npDesenharResumo();
@@ -390,7 +442,7 @@
 
   $("#btn-add-pedido").addEventListener("click", async () => {
     try { await carregarCardapio(); } catch (_) { /* usa o que já tem */ }
-    abrirNovoPedido();
+    abrirNovoPedido(null);
   });
   $("#np-busca").addEventListener("input", npDesenharItens);
   $("#modal-pedido").addEventListener("click", (e) => {
@@ -415,7 +467,28 @@
     const mesa = tipo === "mesa" ? Number(local.slice(5)) : null;
     const btn = $("#np-enviar");
     btn.disabled = true;
-    btn.textContent = "Lançando…";
+    btn.textContent = npEditando ? "Salvando…" : "Lançando…";
+    if (npEditando) {
+      try {
+        await Api.alterarPedidoCaixa({
+          id: npEditando.id, cliente_nome: nome, tipo, mesa, observacao: $("#np-obs").value.trim(),
+          itens: np.map((l) => ({
+            pedido_item_id: l.pedido_item_id || null, item_id: l.item_id > 0 ? l.item_id : null,
+            quantidade: l.quantidade, observacao: (l.observacao || "").trim(),
+          })),
+        });
+        conhecidosEdicao.set(npEditando.id, "caixa"); // não avisa a própria alteração
+        toast(`Pedido #${npEditando.numero} alterado.`);
+        fecharNovoPedido();
+        await carregarPedidos();
+      } catch (err) {
+        toast(msgErro(err), "erro");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Salvar alterações";
+      }
+      return;
+    }
     try {
       const r = await Api.fazerPedido({
         cliente_nome: nome, tipo, mesa, observacao: $("#np-obs").value.trim(),
@@ -454,6 +527,7 @@
     if (!p) return toast("Pedido não encontrado. Atualize a tela.", "erro");
     pg = { base: p.id, ids: new Set([p.id]), verTodos: false, modo: "tudo", itens: new Map(), forma1: null, forma2: null };
     $("#pg-valor").value = "";
+    $("#pg-pessoas").value = "";
     $("#pg-pagante").value = "";
     $("#pg-duas").checked = false;
     $("#pg-valor1").value = "";
@@ -467,10 +541,12 @@
     pg = null;
   }
   function pgLimparForm() {
-    pg.modo = "tudo";
+    // na divisão por valor, o próximo da mesa já começa com o mesmo valor
+    const seguirDividindo = pg.modo === "valor" && $("#pg-pessoas").value;
+    pg.modo = seguirDividindo ? "valor" : "tudo";
     pg.itens = new Map();
     pg.forma1 = pg.forma2 = null;
-    $("#pg-valor").value = "";
+    if (!seguirDividindo) { $("#pg-valor").value = ""; $("#pg-pessoas").value = ""; }
     $("#pg-pagante").value = "";
     $("#pg-duas").checked = false;
     $("#pg-valor1").value = "";
@@ -683,6 +759,11 @@
       toast(c.troco > 0 ? `Pagamento registrado. Troco: ${dinheiro(c.troco)}` : "Pagamento registrado.");
       pgLimparForm();
       await carregarPedidos();
+      if (pg && pg.modo === "valor") {
+        const falta = pgFalta();
+        if (lerValor($("#pg-valor").value) > falta) $("#pg-valor").value = falta > 0 ? valorInput(falta) : "";
+        pgAtualizarValores();
+      }
     } catch (err) {
       toast(msgErro(err), "erro");
     } finally {
@@ -713,7 +794,9 @@
       pgAtualizarValores();
       if (fBtn.dataset.forma === "dinheiro") $("#pg-recebido").focus();
     } else if (div) {
-      $("#pg-valor").value = valorInput(r2(pgFalta() / Number(div.dataset.pgDividir)));
+      const n = parseInt($("#pg-pessoas").value, 10);
+      if (!(n >= 2 && n <= 100)) { toast("Digite em quantas pessoas dividir (de 2 a 100).", "erro"); $("#pg-pessoas").focus(); return; }
+      $("#pg-valor").value = valorInput(r2(pgFalta() / n));
       pgAtualizarValores();
     } else if (mais) {
       const id = Number(mais.dataset.pgItemMais);
@@ -755,6 +838,97 @@
   $("#modal-pagar").addEventListener("input", (e) => {
     if (pg && ["pg-valor", "pg-valor1", "pg-recebido"].includes(e.target.id)) pgAtualizarValores();
   });
+  $("#pg-pessoas").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); $("[data-pg-dividir]").click(); }
+  });
+  $("#pg-imprimir").addEventListener("click", () => { if (pg) imprimirCupom(pgPedidos(), { conta: true }); });
+
+  // ---------- Impressão do cupom (impressora térmica 80 mm) ----------
+  function impressaoAutomatica() { return localStorage.getItem("mamute_imprimir_auto") === "1"; }
+  const lin = () => `<div class="cp-linha"></div>`;
+  const par = (a, b, cls) => `<div class="cp-par${cls ? " " + cls : ""}"><span>${a}</span><span>${b}</span></div>`;
+  const brl = (v) => r2(v).toFixed(2).replace(".", ",");
+  function cupomItens(p) {
+    return (p.pedido_itens || []).map((l) =>
+      par(`${l.quantidade}x ${esc(l.nome)}`, brl(l.quantidade * Number(l.preco_unit))) +
+      (l.observacao ? `<div class="cp-obs">  &gt; ${esc(l.observacao)}</div>` : "")).join("");
+  }
+  function cupomPagamento(lista) {
+    const pags = new Map();
+    for (const p of lista) for (const g of pagamentosDe(p)) pags.set(g.id, g);
+    let h = "";
+    for (const g of pags.values()) {
+      const formas = (g.pagamento_formas || []).map((f) => `${forma(f.forma).nome} ${brl(f.valor)}`).join(" + ");
+      h += `<div class="cp-pag">${hora(g.criado_em)} ${g.pagante ? esc(g.pagante) + ": " : ""}${esc(formas)}</div>`;
+      for (const f of g.pagamento_formas || []) {
+        if (f.forma === "dinheiro" && f.recebido != null) h += `<div class="cp-pag">   Recebido ${brl(f.recebido)} · Troco ${brl(f.troco)}</div>`;
+      }
+    }
+    const falta = r2(lista.reduce((s, p) => s + faltaPagar(p), 0));
+    const semForma = lista.some(pagoSemForma);
+    if (!pags.size && !semForma) h += `<div class="cp-destaque">NÃO PAGO</div>`;
+    else if (falta > 0) h += par("<strong>FALTA PAGAR</strong>", `<strong>R$ ${brl(falta)}</strong>`);
+    else h += `<div class="cp-destaque">PAGO</div>`;
+    return h;
+  }
+  function cupomPedido(p) {
+    return `<section class="cupom">
+      <div class="cp-loja">${esc(config.nome_loja)}</div>
+      ${lin()}
+      <div class="cp-numero">PEDIDO Nº ${p.numero}</div>
+      <div class="cp-centro"><strong>${esc(textoLocal(p))}</strong> · ${esc(p.cliente_nome)}</div>
+      <div class="cp-centro">${U.data(p.criado_em)} ${hora(p.criado_em)}</div>
+      ${p.editado_em ? `<div class="cp-centro"><strong>ALTERADO às ${hora(p.editado_em)}</strong></div>` : ""}
+      ${lin()}
+      ${cupomItens(p)}
+      ${p.observacao ? `${lin()}<div class="cp-obs-geral">OBS: ${esc(p.observacao)}</div>` : ""}
+      ${lin()}
+      ${par("<strong>TOTAL</strong>", `<strong>R$ ${brl(p.total)}</strong>`, "cp-total")}
+      ${cupomPagamento([p])}
+      ${lin()}
+      <div class="cp-rodape">Não é documento fiscal</div>
+    </section>`;
+  }
+  function cupomConta(lista) {
+    const total = lista.reduce((s, p) => s + Number(p.total), 0);
+    return `<section class="cupom">
+      <div class="cp-loja">${esc(config.nome_loja)}</div>
+      ${lin()}
+      <div class="cp-numero">CONTA</div>
+      <div class="cp-centro">${esc(textoLocal(lista[0]))} · ${esc(lista[0].cliente_nome)}</div>
+      <div class="cp-centro">${U.data(new Date().toISOString())} ${hora(new Date().toISOString())}</div>
+      ${lista.map((p) => `${lin()}<div><strong>Pedido nº ${p.numero}</strong> · ${hora(p.criado_em)}${lista.length > 1 && p.cliente_nome !== lista[0].cliente_nome ? ` · ${esc(p.cliente_nome)}` : ""}</div>${cupomItens(p)}`).join("")}
+      ${lin()}
+      ${par("<strong>TOTAL</strong>", `<strong>R$ ${brl(total)}</strong>`, "cp-total")}
+      ${cupomPagamento(lista)}
+      ${lin()}
+      <div class="cp-rodape">Não é documento fiscal</div>
+    </section>`;
+  }
+  function imprimirCupom(lista, opc) {
+    opc = opc || {};
+    if (!lista.length) return;
+    const area = $("#cupom");
+    area.innerHTML = opc.conta ? cupomConta(lista) : lista.map(cupomPedido).join("");
+    area.hidden = false;
+    // a página tem a altura do cupom, para a impressora não puxar papel em branco
+    const pxParaMm = 25.4 / 96;
+    const altura = Math.max(...$$(".cupom", area).map((c) => c.getBoundingClientRect().height)) * pxParaMm + 8;
+    const estilo = document.createElement("style");
+    estilo.id = "estilo-cupom";
+    estilo.textContent = `@page { size: 80mm ${Math.ceil(altura)}mm; margin: 0; }`;
+    document.head.appendChild(estilo);
+    document.body.classList.add("imprimindo-cupom");
+    const limpar = () => {
+      document.body.classList.remove("imprimindo-cupom");
+      estilo.remove();
+      area.hidden = true;
+      area.innerHTML = "";
+      window.removeEventListener("afterprint", limpar);
+    };
+    window.addEventListener("afterprint", limpar);
+    setTimeout(() => { window.print(); setTimeout(limpar, 500); }, 50);
+  }
 
   // ---------- Cardápio ----------
   async function carregarCardapio() {
@@ -1141,7 +1315,22 @@
     $("#aj-nome").value = config.nome_loja;
     $("#aj-mesas").value = config.num_mesas;
     $("#aj-aceitando").checked = config.aceitando_pedidos;
+    $("#aj-edita").value = config.cliente_edita_ate || "recebido";
+    $("#aj-edita").closest("label").hidden = !("cliente_edita_ate" in config);
+    $("#aj-imprimir-auto").checked = impressaoAutomatica();
   }
+  $("#aj-imprimir-auto").addEventListener("change", (e) => {
+    if (e.target.checked) localStorage.setItem("mamute_imprimir_auto", "1");
+    else localStorage.removeItem("mamute_imprimir_auto");
+    toast(e.target.checked ? "Pedidos novos e alterados serão impressos neste computador." : "Impressão automática desligada neste computador.");
+  });
+  $("#btn-teste-impressao").addEventListener("click", () => {
+    imprimirCupom([{
+      id: 0, numero: 0, cliente_nome: "Teste de impressão", tipo: "balcao", mesa: null, criado_em: new Date().toISOString(),
+      observacao: "Se este cupom saiu inteiro e legível, a impressora está pronta.", total: 12.5, pago: false, status: "recebido",
+      pedido_itens: [{ id: 1, nome: "Espresso", quantidade: 2, preco_unit: 6.25, observacao: "sem açúcar" }],
+    }]);
+  });
   $("#form-ajustes").addEventListener("submit", async (e) => {
     e.preventDefault();
     const num = parseInt($("#aj-mesas").value, 10);
@@ -1151,6 +1340,7 @@
         nome_loja: $("#aj-nome").value.trim() || "Mamute Café",
         num_mesas: num,
         aceitando_pedidos: $("#aj-aceitando").checked,
+        ...("cliente_edita_ate" in config ? { cliente_edita_ate: $("#aj-edita").value } : {}),
       });
       $("#nome-loja").textContent = config.nome_loja;
       toast("Ajustes salvos.");
