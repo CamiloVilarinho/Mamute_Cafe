@@ -9,7 +9,8 @@ Sistema para os clientes do Mamute Café fazerem pedidos pelo celular (QR Code n
 | `index.html` | Clientes | Cardápio com fotos e categorias, carrinho com observações, nome do cliente, mesa (pelo QR Code), tablet do balcão ou viagem, e acompanhamento do pedido (recebido, em preparo, pronto, entregue). |
 | `caixa.html` | Beta (com senha) | **Pedidos** chegando na hora com aviso sonoro; **Cardápio** para incluir, editar, excluir ou marcar item como esgotado, com foto; **Relatório** de vendas por período (com planilha CSV); **QR Codes** prontos para imprimir; **Ajustes** (número de mesas, pausar pedidos). |
 
-- O pagamento é feito no caixa ou na mesa. No painel, cada pedido tem o botão "Pago / Não pago".
+- O pagamento é registrado só no caixa, em qualquer etapa do pedido: botão "Pagar" no cartão do pedido. Formas: Pix, Débito, Crédito, Dinheiro (com cálculo de troco), Vale-Refeição e Vale-Alimentação. Cada pagamento pode usar 2 formas. A conta pode ser dividida entre pessoas, por itens ou por valor, e vários pedidos do mesmo cliente ou mesa podem ser pagos juntos. O relatório mostra os totais por forma de pagamento.
+- Se a Beta avançar um pedido por engano, o botão "← Voltar" leva o pedido para a etapa anterior.
 - Os pedidos são numerados por dia (#1, #2, #3…), recomeçando a cada dia.
 - Os preços são sempre conferidos no banco de dados, então o cliente não consegue alterar valores.
 
